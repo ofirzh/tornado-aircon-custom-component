@@ -19,6 +19,7 @@ from .const import (
     COOLDOWN_DURATION_MAP,
 )
 from .climate import FAN_MODE_MAP, FAN_MODE_MAP_REVERSE
+from .utils import find_entity_by_unique_id
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -177,6 +178,17 @@ class TornadoCoolDownStartingFanSelect(CoordinatorEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Change the selected option."""
+        # Check if cooldown is active and prevent changes
+        cooldown_unique_id = f"{self._device_id}_cooldown"
+        cooldown_switch = find_entity_by_unique_id(self.hass, cooldown_unique_id, "_cooldown_active")
+        
+        if cooldown_switch and getattr(cooldown_switch, '_cooldown_active', False):
+            _LOGGER.warning(
+                "Cannot change cooldown starting fan mode for device %s: cooldown is active",
+                self._device_id
+            )
+            return
+
         try:
             fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(option, 4)
             _LOGGER.info(
@@ -280,6 +292,17 @@ class TornadoCoolDownTargetFanSelect(CoordinatorEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Change the selected option."""
+        # Check if cooldown is active and prevent changes
+        cooldown_unique_id = f"{self._device_id}_cooldown"
+        cooldown_switch = find_entity_by_unique_id(self.hass, cooldown_unique_id, "_cooldown_active")
+        
+        if cooldown_switch and getattr(cooldown_switch, '_cooldown_active', False):
+            _LOGGER.warning(
+                "Cannot change cooldown target fan mode for device %s: cooldown is active",
+                self._device_id
+            )
+            return
+
         try:
             fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(option, 5)
             _LOGGER.info(
@@ -448,6 +471,17 @@ class TornadoCoolDownDurationSelect(CoordinatorEntity, SelectEntity):
         """Change the selected option."""
         if option not in self._attr_options:
             _LOGGER.error("Invalid cooldown duration option: %s", option)
+            return
+
+        # Check if cooldown is active and prevent changes
+        cooldown_unique_id = f"{self._device_id}_cooldown"
+        cooldown_switch = find_entity_by_unique_id(self.hass, cooldown_unique_id, "_cooldown_active")
+        
+        if cooldown_switch and getattr(cooldown_switch, '_cooldown_active', False):
+            _LOGGER.warning(
+                "Cannot change cooldown duration for device %s: cooldown is active",
+                self._device_id
+            )
             return
 
         try:

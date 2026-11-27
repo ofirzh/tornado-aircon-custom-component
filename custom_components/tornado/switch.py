@@ -14,7 +14,6 @@ from homeassistant.components.switch import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.event import async_track_point_in_time, async_track_time_interval
 from homeassistant.util import dt as dt_util
@@ -293,7 +292,7 @@ class TornadoEcoModeSwitch(CoordinatorEntity, SwitchEntity):
             )
 
 
-class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
+class TornadoCoolDownSwitch(CoordinatorEntity, SwitchEntity):
     """Representation of a Tornado AC CoolDown switch."""
 
     def __init__(
@@ -328,7 +327,6 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
         self._cooldown_active = False
         self._cooldown_timer_handle = None
         self._cooldown_start_time = None
-        self._cooldown_end_time = None  # NEW: Track end time for persistence
         # Duration and fan modes are retrieved from select entities when needed
         
         # Store original state to restore after cooldown
@@ -340,94 +338,21 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
 
         _LOGGER.info("CoolDown switch initialized for device %s", self._device_id)
 
-    async def async_added_to_hass(self) -> None:
-        """Restore cooldown state when entity is added to hass."""
-        await super().async_added_to_hass()
-        
-        # Try to restore previous state
-        last_state = await self.async_get_last_state()
-        if last_state is None:
-            _LOGGER.debug("No previous state found for cooldown switch %s", self._device_id)
-            return
-        
-        _LOGGER.info("Restoring cooldown state for device %s: %s", self._device_id, last_state.state)
-        
-        # Restore extra data
-        last_extra_data = await self.async_get_last_extra_data()
-        
-        if last_extra_data and last_state.state == "on":
-            cooldown_end_time_iso = last_extra_data.as_dict().get("cooldown_end_time")
-            original_state = last_extra_data.as_dict().get("original_state")
-            original_starting_fan_mode = last_extra_data.as_dict().get("original_starting_fan_mode")
-            
-            if cooldown_end_time_iso:
-                try:
-                    cooldown_end_time = dt_util.parse_datetime(cooldown_end_time_iso)
-                    now = dt_util.utcnow()
-                    
-                    if cooldown_end_time and cooldown_end_time > now:
-                        # Cooldown is still active - restore state
-                        self._cooldown_end_time = cooldown_end_time
-                        self._cooldown_active = True
-                        self._attr_is_on = True
-                        
-                        # Restore original state
-                        if original_state:
-                            self._original_state = original_state
-                        if original_starting_fan_mode is not None:
-                            self._original_starting_fan_mode = original_starting_fan_mode
-                        
-                        # Calculate start time from end time (for display purposes)
-                        cooldown_duration = self._get_cooldown_duration_from_select()
-                        self._cooldown_start_time = cooldown_end_time - timedelta(minutes=cooldown_duration)
-                        
-                        _LOGGER.info(
-                            "Cooldown state restored for device %s - scheduled to complete at %s",
-                            self._device_id,
-                            cooldown_end_time.isoformat()
-                        )
-                        
-                        # IMPORTANT: Validate the device is still in the expected state
-                        # Wait for coordinator to get initial data before validation
-                        await self.coordinator.async_config_entry_first_refresh()
-                        
-                        # Now check if we should still continue the cooldown
-                        should_cancel, reason = self._should_cancel_cooldown()
-                        if should_cancel:
-                            _LOGGER.warning(
-                                "Cooldown restored but device state invalid for device %s: %s - cancelling",
-                                self._device_id,
-                                reason
-                            )
-                            await self._cancel_cooldown()
-                            return
-                        
-                        # State is valid - resume the timer
-                        self._cooldown_timer_handle = async_track_point_in_time(
-                            self.hass,
-                            self._complete_cooldown,
-                            cooldown_end_time
-                        )
-                        
-                        _LOGGER.info(
-                            "Resumed cooldown timer for device %s - will complete at %s",
-                            self._device_id,
-                            cooldown_end_time.isoformat()
-                        )
-                    else:
-                        # Cooldown expired while Home Assistant was off - complete it now
-                        _LOGGER.info(
-                            "Cooldown expired while offline for device %s - completing now",
-                            self._device_id
-                        )
-                        await self._complete_cooldown(now)
-                        
-                except Exception:
-                    _LOGGER.exception("Error restoring cooldown state for device %s", self._device_id)
+    @property
+    def entity_category(self) -> EntityCategory | None:
+        """Return the entity category (Controls section)."""
+        return None  # Controls section (no category)
+
+    @property
+    def _device(self) -> dict | None:
+        """Get current device data from coordinator."""
+        if not self.coordinator.data:
+            return None
+        return self.coordinator.data.get(self._device_id)
 
     @property
     def extra_state_attributes(self) -> dict:
-        """Return extra state attributes for display AND persistence."""
+        """Return extra state attributes."""
         attributes = {
             "cooldown_active": self._cooldown_active,
             "cooldown_duration": self._get_cooldown_duration_from_select(),
@@ -447,76 +372,6 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             
         return attributes
 
-    @property
-    def extra_restore_state_data(self) -> dict[str, Any] | None:
-        """Return extra data to persist for this entity."""
-        if not self._cooldown_active or not self._cooldown_end_time:
-            return None
-            
-        return {
-            "cooldown_end_time": self._cooldown_end_time.isoformat(),
-            "original_state": self._original_state,
-            "original_starting_fan_mode": self._original_starting_fan_mode,
-        }
-
-    @property
-    def entity_category(self) -> EntityCategory | None:
-        """Return the entity category (Controls section)."""
-        return None  # Controls section (no category)
-
-    @property
-    def _device(self) -> dict | None:
-        """Get current device data from coordinator."""
-        if not self.coordinator.data:
-            return None
-        return self.coordinator.data.get(self._device_id)
-
-    def _should_cancel_cooldown(self) -> tuple[bool, str]:
-        """Check if cooldown should be cancelled based on device state.
-        
-        NOTE: This method assumes device is available. The caller should check
-        device availability separately before calling this method.
-        
-        Returns:
-            tuple[bool, str]: (should_cancel, reason)
-        """
-        if not self._cooldown_active:
-            return False, ""
-            
-        # Device availability is checked by the caller
-        # We assume device exists when this method is called
-        if not self._device:
-            return False, ""  # Let caller handle unavailability
-            
-        device_params = self._device.get("params", {})
-        
-        # SAFETY CHECK 1: AC turned off during cooldown
-        if not device_params.get("pwr", 0):
-            return True, "AC turned off"
-        
-        # SAFETY CHECK 2: User changed AC settings during cooldown
-        current_mode = device_params.get("ac_mode", 0)
-        current_fan = device_params.get("ac_mark", 0)
-        current_power = device_params.get("pwr", 0)
-        
-        # Get the ORIGINAL starting fan mode that was used when cooldown started
-        original_starting_fan = getattr(self, '_original_starting_fan_mode', None)
-        if original_starting_fan is None:
-            # Fallback: use current starting fan mode if we don't have the original
-            original_starting_fan = self._get_starting_fan_mode_from_select()
-        
-        # Expected state during cooldown: Cool mode (0) + ORIGINAL starting fan mode + Power on (1)
-        expected_state = (
-            current_power == 1 and 
-            current_mode == 0 and 
-            current_fan == original_starting_fan
-        )
-        
-        if not expected_state:
-            return True, f"Hardware settings changed (pwr:{current_power}, mode:{current_mode}, fan:{current_fan}, expected_fan:{original_starting_fan})"
-        
-        return False, ""
-
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from coordinator."""
@@ -529,25 +384,51 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
         if not self._device:
             self._attr_available = False
             if self._cooldown_active:
-                # Don't cancel immediately - device might reconnect
-                # Timer will be validated on reconnection or cancelled by restoration timeout
-                _LOGGER.warning(
-                    "Device unavailable during cooldown for %s - timer paused, will validate on reconnection",
-                    self._device_id
-                )
+                _LOGGER.info("Device unavailable - cancelling CoolDown for %s", self._device_id)
+                self.hass.async_create_task(self._cancel_cooldown())
             self.async_write_ha_state()
             return
 
         try:
-            # Device is available now
-            self._attr_available = True
+            device_params = self._device.get("params", {})
             
-            # Validate cooldown state during updates
-            if self._cooldown_active:
-                should_cancel, reason = self._should_cancel_cooldown()
-                if should_cancel:
-                    _LOGGER.info("Cancelling CoolDown for %s: %s", self._device_id, reason)
+            # SAFETY CHECK 1: AC turned off during cooldown
+            if not device_params.get("pwr", 0):
+                if self._cooldown_active:
+                    _LOGGER.info("AC turned off - cancelling CoolDown for %s", self._device_id)
                     self.hass.async_create_task(self._cancel_cooldown())
+                self._attr_available = True
+                self.async_write_ha_state()
+                return
+
+            # SAFETY CHECK 2: User changed AC settings during cooldown (not configuration)
+            if self._cooldown_active:
+                current_mode = device_params.get("ac_mode", 0)
+                current_fan = device_params.get("ac_mark", 0)
+                current_power = device_params.get("pwr", 0)
+                
+                # Get the ORIGINAL starting fan mode that was used when cooldown started
+                # We store this when cooldown starts to avoid configuration changes affecting active cooldown
+                original_starting_fan = getattr(self, '_original_starting_fan_mode', None)
+                if original_starting_fan is None:
+                    # Fallback: use current starting fan mode if we don't have the original
+                    original_starting_fan = self._get_starting_fan_mode_from_select()
+                
+                # Expected state during cooldown: Cool mode (0) + ORIGINAL starting fan mode + Power on (1)
+                expected_state = (
+                    current_power == 1 and 
+                    current_mode == 0 and 
+                    current_fan == original_starting_fan
+                )
+                
+                if not expected_state:
+                    _LOGGER.info(
+                        "User changed AC hardware settings (pwr:%s, mode:%s, fan:%s, expected_original_fan:%s) - cancelling CoolDown for %s",
+                        current_power, current_mode, current_fan, original_starting_fan, self._device_id
+                    )
+                    self.hass.async_create_task(self._cancel_cooldown())
+
+            self._attr_available = True
 
             _LOGGER.debug(
                 "Updated cooldown switch state for %s: is_on=%s, active=%s",
@@ -567,10 +448,11 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
         try:
             # Get current configuration from select entities
             starting_fan_mode = self._get_starting_fan_mode_from_select()
+            target_fan_mode = self._get_target_fan_mode_from_select()
             cooldown_duration = self._get_cooldown_duration_from_select()
 
-            _LOGGER.info("Starting CoolDown for device %s, using starting fan mode %s, will switch to target fan mode in %d minutes",
-                          self._device_id, starting_fan_mode, cooldown_duration)
+            _LOGGER.info("Starting CoolDown for device %s, using starting fan mode %s, will switch to fan mode %s in %d minutes",
+                          self._device_id, starting_fan_mode, target_fan_mode, cooldown_duration)
 
             # Cancel any existing cooldown first
             if self._cooldown_active:
@@ -604,7 +486,6 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             
             # Schedule transition to target fan mode
             end_time = dt_util.utcnow() + timedelta(minutes=cooldown_duration)
-            self._cooldown_end_time = end_time  # Store for persistence
             self._cooldown_timer_handle = async_track_point_in_time(
                 self.hass,
                 self._complete_cooldown,
@@ -612,9 +493,10 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             )
             
             _LOGGER.info(
-                "CoolDown started for %s - using starting fan mode %s, will switch to target fan mode in %d minutes",
+                "CoolDown started for %s - using starting fan mode %s, will switch to fan mode %s in %d minutes",
                 self._device_id,
                 starting_fan_mode,
+                target_fan_mode,
                 cooldown_duration
             )
             
@@ -648,7 +530,6 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             self._cooldown_active = False
             self._attr_is_on = False
             self._cooldown_start_time = None
-            self._cooldown_end_time = None  # Clear end time for persistence
             # Clear the stored original starting fan mode
             self._original_starting_fan_mode = None
             
@@ -681,7 +562,6 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             self._cooldown_active = False
             self._attr_is_on = False
             self._cooldown_start_time = None
-            self._cooldown_end_time = None  # Clear end time for persistence
             # Clear the stored original starting fan mode
             self._original_starting_fan_mode = None
             
@@ -733,7 +613,7 @@ class TornadoCoolDownSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
             self._cooldown_timer_handle = None
 
 
-class TornadoOffTimerControlSwitch(CoordinatorEntity, RestoreEntity, SwitchEntity):
+class TornadoOffTimerControlSwitch(CoordinatorEntity, SwitchEntity):
     """Representation of a Tornado AC Off Timer Control switch."""
 
     def __init__(
@@ -771,97 +651,6 @@ class TornadoOffTimerControlSwitch(CoordinatorEntity, RestoreEntity, SwitchEntit
         
         _LOGGER.info("Off timer control switch initialized for device %s", self._device_id)
 
-    async def async_added_to_hass(self) -> None:
-        """Restore off timer state when entity is added to hass."""
-        await super().async_added_to_hass()
-        
-        # Try to restore previous state
-        last_state = await self.async_get_last_state()
-        if last_state is None:
-            _LOGGER.debug("No previous state found for off timer switch %s", self._device_id)
-            return
-        
-        _LOGGER.info("Restoring off timer state for device %s: %s", self._device_id, last_state.state)
-        
-        # Restore extra data
-        last_extra_data = await self.async_get_last_extra_data()
-        
-        if last_extra_data and last_state.state == "on":
-            timer_end_time_iso = last_extra_data.as_dict().get("timer_end_time")
-            
-            if timer_end_time_iso:
-                try:
-                    timer_end_time = dt_util.parse_datetime(timer_end_time_iso)
-                    now = dt_util.utcnow()
-                    
-                    if timer_end_time and timer_end_time > now:
-                        # Timer is still active - validate device state before resuming
-                        self._timer_end_time = timer_end_time
-                        self._timer_active = True
-                        
-                        _LOGGER.info(
-                            "Off timer state restored for device %s - scheduled to complete at %s",
-                            self._device_id,
-                            timer_end_time.isoformat()
-                        )
-                        
-                        # IMPORTANT: Validate the device is still ON
-                        # Wait for coordinator to get initial data before validation
-                        await self.coordinator.async_config_entry_first_refresh()
-                        
-                        # Check if device is still ON (off timer only makes sense if device is ON)
-                        if not self._device:
-                            _LOGGER.warning(
-                                "Off timer restored but device unavailable for device %s - cancelling",
-                                self._device_id
-                            )
-                            await self._cancel_timer()
-                            return
-                        
-                        device_params = self._device.get("params", {})
-                        if not device_params.get("pwr", 0):
-                            _LOGGER.warning(
-                                "Off timer restored but device is already OFF for device %s - cancelling",
-                                self._device_id
-                            )
-                            await self._cancel_timer()
-                            return
-                        
-                        # Device is still ON - resume the timer and periodic updates
-                        if self._periodic_update_handle:
-                            self._periodic_update_handle()
-                        self._periodic_update_handle = async_track_time_interval(
-                            self.hass,
-                            self._update_timer_sensor,
-                            timedelta(seconds=30)
-                        )
-                        
-                        _LOGGER.info(
-                            "Resumed off timer for device %s - will complete at %s",
-                            self._device_id,
-                            timer_end_time.isoformat()
-                        )
-                    else:
-                        # Timer expired while Home Assistant was off - complete it now
-                        _LOGGER.info(
-                            "Off timer expired while offline for device %s - turning off AC now",
-                            self._device_id
-                        )
-                        await self._timer_completed(now)
-                        
-                except Exception:
-                    _LOGGER.exception("Error restoring off timer state for device %s", self._device_id)
-
-    @property
-    def extra_restore_state_data(self) -> dict[str, Any] | None:
-        """Return extra data to persist for this entity."""
-        if not self._timer_active or not self._timer_end_time:
-            return None
-            
-        return {
-            "timer_end_time": self._timer_end_time.isoformat(),
-        }
-
     @property
     def entity_category(self) -> str | None:
         """Return the entity category (Controls section)."""
@@ -891,23 +680,20 @@ class TornadoOffTimerControlSwitch(CoordinatorEntity, RestoreEntity, SwitchEntit
         if not self._device:
             self._attr_available = False
             if self._timer_active:
-                # Timer will be validated on reconnection or cancelled by restoration timeout
-                _LOGGER.warning(
-                    "Device unavailable during off timer for %s - timer paused, will validate on reconnection",
-                    self._device_id
-                )
+                _LOGGER.info("Device unavailable - cancelling off timer for %s", self._device_id)
+                self.hass.async_create_task(self._cancel_timer())
             self.async_write_ha_state()
             return
 
         try:
             device_params = self._device.get("params", {})
-            self._attr_available = True
             
-            # Validate timer state during updates
             # SAFETY CHECK: If device is turned off while off timer is active, cancel the timer
-            if self._timer_active and not device_params.get("pwr", 0):
+            if not device_params.get("pwr", 0) and self._timer_active:
                 _LOGGER.info("Device turned off - cancelling off timer for %s", self._device_id)
                 self.hass.async_create_task(self._cancel_timer())
+
+            self._attr_available = True
 
             _LOGGER.debug(
                 "Updated off timer control switch state for %s: timer_active=%s, device_power=%s",
@@ -1005,36 +791,25 @@ class TornadoOffTimerControlSwitch(CoordinatorEntity, RestoreEntity, SwitchEntit
         """Handle off timer completion."""
         _LOGGER.info("Off timer completed for device %s, turning off", self._device_id)
         
-        # Check if device is available BEFORE trying to turn it off
-        if not self._device:
-            _LOGGER.debug(
-                "Device unavailable when off timer completed for %s - will retry on next check",
-                self._device_id
-            )
-            # DON'T clear timer state - keep retrying
-            # DON'T stop periodic updates - we need them to keep checking!
-            return
-        
-        # Device is available - turn it off
+        # Turn off the device using coordinator API
         try:
             await self.coordinator.api.set_device_params(self._device, {"pwr": 0})
         except Exception as e:
             _LOGGER.error("Error turning off device after off timer completion: %s", e)
-            # API failed but device is available - will retry on next check
-            return
         
-        # SUCCESS - now clean up everything
+        # Cancel periodic updates
         if self._periodic_update_handle:
             self._periodic_update_handle()
             self._periodic_update_handle = None
-    
+        
+        # Reset off timer state
         self._timer_active = False
         self._timer_end_time = None
         
+        # Update off timer sensor
         await self._update_timer_sensor()
-        self.async_write_ha_state()
         
-        _LOGGER.info("Off timer completed successfully for device %s", self._device_id)
+        self.async_write_ha_state()
 
     def _start_periodic_sensor_updates(self) -> None:
         """Start periodic updates to the off timer sensor every 30 seconds."""

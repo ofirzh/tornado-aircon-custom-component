@@ -15,6 +15,7 @@ from datetime import timedelta
 
 from .aux_cloud import AuxCloudAPI
 from .const import CONF_EMAIL, CONF_PASSWORD, CONF_REGION, DOMAIN
+from .utils import find_entity_by_unique_id
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -142,11 +143,90 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     
+    # Register services
+    def get_timer_entity(entity_id: str):
+        """Get timer entity by entity_id."""
+        entity_registry = hass.helpers.entity_registry.async_get(hass)
+        entity_entry = entity_registry.async_get(entity_id)
+        
+        if entity_entry and entity_entry.platform == DOMAIN:
+            # Use shared utility to find entity by unique_id
+            return find_entity_by_unique_id(hass, entity_entry.unique_id, "async_set_timer")
+        return None
+    
+    async def handle_set_timer(call):
+        """Handle set timer service call."""
+        entity_id = call.data.get("entity_id")
+        _LOGGER.debug("Setting timer for entity %s", entity_id)
+        entity = get_timer_entity(entity_id)
+        if entity:
+            await entity.async_turn_on()
+        else:
+            _LOGGER.error("Timer entity not found: %s", entity_id)
+    
+    async def handle_cancel_timer(call):
+        """Handle cancel timer service call."""
+        
+        entity_id = call.data.get("entity_id")
+        _LOGGER.debug("Handling cancel timer service call for entity %s", entity_id)
+        entity = get_timer_entity(entity_id)
+        if entity:
+            await entity.async_turn_off()
+        else:
+            _LOGGER.error("Timer entity not found: %s", entity_id)
+
+    def get_cooldown_entity(entity_id: str):
+        """Get cooldown entity by entity_id."""
+        entity_registry = hass.helpers.entity_registry.async_get(hass)
+        entity_entry = entity_registry.async_get(entity_id)
+        
+        if entity_entry and entity_entry.platform == DOMAIN:
+            # Use shared utility to find entity by unique_id
+            return find_entity_by_unique_id(hass, entity_entry.unique_id, "_cooldown_active")
+        return None
+
+    async def handle_start_cooldown(call):
+        """Handle start cooldown service call."""
+        entity_id = call.data.get("entity_id")
+        
+        _LOGGER.debug(
+            "Handling start cooldown service call for entity %s ", 
+            entity_id
+        )
+        
+        entity = get_cooldown_entity(entity_id)
+        if entity:
+            await entity.async_turn_on()
+        else:
+            _LOGGER.error("CoolDown entity not found: %s", entity_id)
+
+    async def handle_cancel_cooldown(call):
+        """Handle cancel cooldown service call."""
+        entity_id = call.data.get("entity_id")
+        _LOGGER.debug("Handling cancel cooldown service call for entity %s", entity_id)
+        
+        entity = get_cooldown_entity(entity_id)
+        if entity:
+            await entity.async_turn_off()
+        else:
+            _LOGGER.error("CoolDown entity not found: %s", entity_id)
+    
+    hass.services.async_register(DOMAIN, "set_timer", handle_set_timer)
+    hass.services.async_register(DOMAIN, "cancel_timer", handle_cancel_timer)
+    hass.services.async_register(DOMAIN, "start_cooldown", handle_start_cooldown)
+    hass.services.async_register(DOMAIN, "cancel_cooldown", handle_cancel_cooldown)
+    
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
+    # Unregister services
+    hass.services.async_remove(DOMAIN, "set_timer")
+    hass.services.async_remove(DOMAIN, "cancel_timer")
+    hass.services.async_remove(DOMAIN, "start_cooldown")
+    hass.services.async_remove(DOMAIN, "cancel_cooldown")
+    
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
