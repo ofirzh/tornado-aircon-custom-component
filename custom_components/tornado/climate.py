@@ -1,6 +1,7 @@
 """Platform for Tornado AC climate integration."""
 
 from __future__ import annotations
+
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -23,9 +24,9 @@ from .const import DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
+    from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import AuxCloudCoordinator
-    from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ async def async_setup_entry(
     # Get the coordinator from the domain data (created in __init__.py)
     entry_data = hass.data[DOMAIN][config_entry.entry_id]
     coordinator = entry_data["coordinator"]
-    
+
     _LOGGER.info("Climate platform using coordinator from __init__.py")
 
     try:
@@ -158,9 +159,9 @@ class TornadoClimateEntity(ClimateEntity):
         self._attr_max_temp = 32
 
         # Initialize other attributes
-        self._attr_current_temperature = None
-        self._attr_target_temperature = None
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
+        self._attr_native_current_temperature = None
+        self._attr_native_target_temperature = None
+        self._attr_native_temperature_unit = UnitOfTemperature.CELSIUS
         self._attr_swing_mode = None
         self._attr_swing_horizontal_mode = None
         self._attr_hvac_action = HVACAction.OFF
@@ -241,8 +242,8 @@ class TornadoClimateEntity(ClimateEntity):
             self._attr_fan_mode = FAN_MODE_MAP.get(
                 device_params.get("ac_mark", 0), "auto"
             )
-            self._attr_target_temperature = device_params.get("temp", 0) / 10
-            self._attr_current_temperature = device_params.get("envtemp", 0) / 10
+            self._attr_native_target_temperature = device_params.get("temp", 0) / 10
+            self._attr_native_current_temperature = device_params.get("envtemp", 0) / 10
             # Update vertical and horizontal swing independently
             v_dir = device_params.get("ac_vdir", 0)
             h_dir = device_params.get("ac_hdir", 0)
@@ -257,8 +258,8 @@ class TornadoClimateEntity(ClimateEntity):
                 self._attr_hvac_mode,
                 self._attr_hvac_action,
                 self._attr_fan_mode,
-                self._attr_target_temperature,
-                self._attr_current_temperature,
+                self._attr_native_target_temperature,
+                self._attr_native_current_temperature,
             )
 
         except Exception:
@@ -347,3 +348,21 @@ class TornadoClimateEntity(ClimateEntity):
         _LOGGER.info("Turning off %s", self._device.get("endpointId", "Unknown"))
         await self._set_device_params({"pwr": 0})
 
+    if not hasattr(ClimateEntity, "native_current_temperature"):
+        # Home Assistant < 2026.11 has no native temperature API on climate
+        # entities: expose the native values under the legacy names.
+
+        @property
+        def temperature_unit(self) -> str:
+            """Return the unit the entity reports temperatures in."""
+            return self._attr_native_temperature_unit
+
+        @property
+        def current_temperature(self) -> float | None:
+            """Return the current temperature."""
+            return self._attr_native_current_temperature
+
+        @property
+        def target_temperature(self) -> float | None:
+            """Return the target temperature."""
+            return self._attr_native_target_temperature
