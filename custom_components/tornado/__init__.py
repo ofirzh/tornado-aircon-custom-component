@@ -22,16 +22,16 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_extract_entity_ids
 
 from .aux_cloud import DnaClient
+from .boost import PROFILES, BoostManager
 from .climate import FAN_MODE_MAP_REVERSE
 from .const import (
+    BOOST_DURATION_MAP,
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_REGION,
-    COOLDOWN_DURATION_MAP,
     DOMAIN,
     OFF_TIMER_DURATION_MAP,
 )
-from .cooldown import CoolDownManager
 from .coordinator import AuxCloudCoordinator
 from .timer import OffTimerManager
 
@@ -54,14 +54,14 @@ CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 
 ATTR_DURATION = "duration"
 CANCEL_TIMER_SCHEMA = cv.make_entity_service_schema({})
-COOLDOWN_SERVICE_FIELDS = {
+BOOST_SERVICE_FIELDS = {
     "duration": "duration",
     "starting_fan_mode": "start_fan",
     "target_fan_mode": "target_fan",
 }
-START_COOLDOWN_SCHEMA = cv.make_entity_service_schema(
+START_BOOST_SCHEMA = cv.make_entity_service_schema(
     {
-        vol.Optional("duration"): vol.In(list(COOLDOWN_DURATION_MAP)),
+        vol.Optional("duration"): vol.In(list(BOOST_DURATION_MAP)),
         vol.Optional("starting_fan_mode"): vol.In(list(FAN_MODE_MAP_REVERSE)),
         vol.Optional("target_fan_mode"): vol.In(list(FAN_MODE_MAP_REVERSE)),
     }
@@ -110,15 +110,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     off_timers = OffTimerManager(hass, entry, coordinator)
     await off_timers.async_load()
-    cooldown = CoolDownManager(hass, entry, coordinator)
-    await cooldown.async_load()
+    boosts = {
+        profile.key: BoostManager(hass, entry, coordinator, profile)
+        for profile in PROFILES
+    }
+    for boost in boosts.values():
+        await boost.async_load()
 
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = {
         "client": client,
         "coordinator": coordinator,
         "off_timers": off_timers,
-        "cooldown": cooldown,
+        **boosts,
     }
 
     _async_remove_legacy_entities(hass, entry)
@@ -133,14 +137,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Start the push relay only after every platform has subscribed.
     coordinator.start_realtime()
     off_timers.async_start()
-    cooldown.async_start()
+    for boost in boosts.values():
+        boost.async_start()
 
     _async_register_services(hass)
     return True
 
 
 def _async_register_services(hass: HomeAssistant) -> None:
-    """Register the timer and CoolDown services."""
+    """Register the off timer, CoolDown and WarmUp services."""
 
     async def handle_set_timer(call: ServiceCall) -> None:
         """Start the off timer of the targeted air conditioners."""
@@ -152,20 +157,23 @@ def _async_register_services(hass: HomeAssistant) -> None:
         for timers, endpoint_id in await _async_targets(hass, call, "off_timers"):
             await timers.async_cancel(endpoint_id)
 
-    async def handle_start_cooldown(call: ServiceCall) -> None:
-        """Start CoolDown, optionally overriding the stored settings."""
-        overrides = {
-            setting: call.data[field]
-            for field, setting in COOLDOWN_SERVICE_FIELDS.items()
-            if field in call.data
-        }
-        for cooldown, endpoint_id in await _async_targets(hass, call, "cooldown"):
-            await cooldown.async_begin(endpoint_id, overrides)
+    def boost_handlers(key: str) -> tuple:
+        async def handle_start(call: ServiceCall) -> None:
+            """Start the boost, optionally overriding the stored settings."""
+            overrides = {
+                setting: call.data[field]
+                for field, setting in BOOST_SERVICE_FIELDS.items()
+                if field in call.data
+            }
+            for boost, endpoint_id in await _async_targets(hass, call, key):
+                await boost.async_begin(endpoint_id, overrides)
 
-    async def handle_cancel_cooldown(call: ServiceCall) -> None:
-        """Stop CoolDown early and switch to the target fan speed."""
-        for cooldown, endpoint_id in await _async_targets(hass, call, "cooldown"):
-            await cooldown.async_stop(endpoint_id)
+        async def handle_stop(call: ServiceCall) -> None:
+            """Stop the boost early and switch to the target fan speed."""
+            for boost, endpoint_id in await _async_targets(hass, call, key):
+                await boost.async_stop(endpoint_id)
+
+        return handle_start, handle_stop
 
     hass.services.async_register(
         DOMAIN, "set_timer", handle_set_timer, schema=SET_TIMER_SCHEMA
@@ -173,12 +181,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "cancel_timer", handle_cancel_timer, schema=CANCEL_TIMER_SCHEMA
     )
-    hass.services.async_register(
-        DOMAIN, "start_cooldown", handle_start_cooldown, schema=START_COOLDOWN_SCHEMA
-    )
-    hass.services.async_register(
-        DOMAIN, "cancel_cooldown", handle_cancel_cooldown, schema=CANCEL_TIMER_SCHEMA
-    )
+    for profile in PROFILES:
+        handle_start, handle_stop = boost_handlers(profile.key)
+        hass.services.async_register(
+            DOMAIN, f"start_{profile.key}", handle_start, schema=START_BOOST_SCHEMA
+        )
+        hass.services.async_register(
+            DOMAIN, f"cancel_{profile.key}", handle_stop, schema=CANCEL_TIMER_SCHEMA
+        )
 
 
 @callback
@@ -236,13 +246,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Unregister services
     hass.services.async_remove(DOMAIN, "set_timer")
     hass.services.async_remove(DOMAIN, "cancel_timer")
-    hass.services.async_remove(DOMAIN, "start_cooldown")
-    hass.services.async_remove(DOMAIN, "cancel_cooldown")
+    for profile in PROFILES:
+        hass.services.async_remove(DOMAIN, f"start_{profile.key}")
+        hass.services.async_remove(DOMAIN, f"cancel_{profile.key}")
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         entry_data = hass.data[DOMAIN].pop(entry.entry_id, {})
-        for key in ("off_timers", "cooldown"):
+        for key in ("off_timers", *(profile.key for profile in PROFILES)):
             if (manager := entry_data.get(key)) is not None:
                 await manager.async_unload()
         coordinator: AuxCloudCoordinator | None = entry_data.get("coordinator")

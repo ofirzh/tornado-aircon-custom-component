@@ -44,13 +44,13 @@ To set up the Tornado Air Conditioner integration in Home Assistant:
 - **Sleep Mode**: Direct control of quiet operation mode
 - **Smart Automations**: Perfect integration with Home Assistant automations and scripts
 
-### CoolDown
-Cool hard for a few minutes, then drop to a quiet fan speed:
-- **One button** - turns the AC on in Cool mode at the starting fan speed (even if it was off).
-- **Then quiet** - after the duration the fan switches to the target speed. Defaults: High for 10 min, then Low; change them in the card (⚙) or the CoolDown select entities. Changes apply to the next CoolDown.
+### CoolDown and WarmUp
+Cool (CoolDown) or heat (WarmUp) hard for a few minutes, then drop to a quiet fan speed. Both work the same way and have their own settings:
+- **One button** - turns the AC on in Cool / Heat mode at the starting fan speed (even if it was off). Starting one ends the other.
+- **Then quiet** - after the duration the fan switches to the target speed. Defaults: High for 10 min, then Low; change them in the card (⚙) or the CoolDown / WarmUp select entities. Changes apply to the next CoolDown.
 - **Respects your changes** - if power, mode or fan were changed meanwhile (Home Assistant, remote or app), CoolDown ends and leaves the AC as it is. Turning the AC off ends it too.
-- **Stop early** - turning the CoolDown switch off (or `tornado.cancel_cooldown`) switches to the target speed right away.
-- **Survives restarts, verified** - settings and a running CoolDown are stored; the final fan change is confirmed by the AC and retried, with a notification if it fails.
+- **Stop early** - turning the switch off (or `tornado.cancel_cooldown` / `tornado.cancel_warmup`) switches to the target speed right away.
+- **Survives restarts, verified** - settings and a running CoolDown/WarmUp are stored; the final fan change is confirmed by the AC and retried, with a notification if it fails.
 
 ### Off Timer
 Turn the air conditioner off after a chosen time:
@@ -84,7 +84,7 @@ Once configured, you will see new entities in Home Assistant for each Tornado Ai
 - **Off Timer** (select) - start/cancel the off timer
 - **Off Timer End** (timestamp sensor) - when the off timer turns the AC off
 - **Sleep Mode / Eco Mode** (switches)
-- **CoolDown** (switch) - one-button cooling relief
+- **CoolDown / WarmUp** (switches) - one-button cooling / heating boost
 
 ### Configuration Entities
 - **CoolDown Duration / Starting Fan / Target Fan** - `select` entities configuring CoolDown
@@ -94,6 +94,7 @@ Once configured, you will see new entities in Home Assistant for each Tornado Ai
 - `tornado.cancel_timer` - cancel the off timer
 - `tornado.start_cooldown` - start CoolDown (optional `duration`, `starting_fan_mode`, `target_fan_mode` override the stored settings)
 - `tornado.cancel_cooldown` - stop CoolDown now and switch to the target speed
+- `tornado.start_warmup` / `tornado.cancel_warmup` - the same for WarmUp
 
 All entities can be used in automations, scripts, and dashboards for complete smart home integration.
 

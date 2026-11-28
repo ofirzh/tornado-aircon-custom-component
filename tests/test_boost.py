@@ -1,4 +1,4 @@
-"""End-to-end tests for CoolDown (switch, setting selects, services)."""
+"""End-to-end tests for CoolDown and WarmUp (switches, setting selects, services)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.tornado import boost as boost_module
 from custom_components.tornado import commands as commands_module
-from custom_components.tornado import cooldown as cooldown_module
 from custom_components.tornado.aux_cloud.api.models import DeviceUpdate
 from custom_components.tornado.const import CONF_EMAIL, DOMAIN
 
@@ -41,6 +41,8 @@ DURATION = "select.tornado_ac_small_ac_cooldown_duration"
 START_FAN = "select.tornado_ac_small_ac_cooldown_starting_fan"
 TARGET_FAN = "select.tornado_ac_small_ac_cooldown_target_fan"
 CLIMATE = "climate.tornado_ac_small_ac"
+WARMUP = "switch.tornado_ac_small_ac_warmup"
+WARMUP_TARGET_FAN = "select.tornado_ac_small_ac_warmup_target_fan"
 # Device state while CoolDown runs with the default settings (cool, high).
 COOLING_HIGH = {"pwr": 1, "ac_mode": 0, "ac_mark": 3}
 
@@ -71,9 +73,7 @@ def patched_client(api: MagicMock) -> Generator[MagicMock]:
 @pytest.fixture
 def notify() -> Generator[MagicMock]:
     """Capture failure notifications."""
-    with patch.object(
-        cooldown_module.persistent_notification, "async_create"
-    ) as create:
+    with patch.object(boost_module.persistent_notification, "async_create") as create:
         yield create
 
 
@@ -137,7 +137,7 @@ async def test_defaults(hass: HomeAssistant) -> None:
     assert hass.states.get(TARGET_FAN).state == "low"
     switch = hass.states.get(SWITCH)
     assert switch.state == "off"
-    assert switch.attributes["cooldown_duration"] == 10
+    assert switch.attributes["duration"] == 10
     assert switch.attributes["starting_fan_mode"] == 3
     assert switch.attributes["target_fan_mode"] == 1
     assert switch.attributes["end_time"] is None
@@ -329,7 +329,7 @@ async def test_power_off_push_ends_cooldown(
     hass: HomeAssistant, api: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Turning the AC off with the remote/app ends CoolDown."""
-    monkeypatch.setattr(cooldown_module, "START_GRACE", timedelta(0))
+    monkeypatch.setattr(boost_module, "START_GRACE", timedelta(0))
     await _setup(hass)
     listener, _ = _relay(api)
     await _service(hass, "switch", "turn_on", entity_id=SWITCH)
@@ -455,10 +455,91 @@ async def test_services(hass: HomeAssistant, api: MagicMock) -> None:
     assert _commands(api) == [{"pwr": 1, "ac_mode": 0, "ac_mark": 4}]
     switch = hass.states.get(SWITCH)
     assert switch.state == "on"
-    assert switch.attributes["cooldown_duration"] == 1
+    assert switch.attributes["duration"] == 1
     # Overrides do not change the stored settings.
     assert hass.states.get(START_FAN).state == "high"
 
     await _service(hass, DOMAIN, "cancel_cooldown", entity_id=SWITCH)
     assert _commands(api)[-1] == {"ac_mark": 1}
     assert hass.states.get(SWITCH).state == "off"
+
+
+# ----------------------------------------------------------------------- WarmUp
+
+
+async def test_warmup_uses_heat_mode(hass: HomeAssistant, api: MagicMock) -> None:
+    """WarmUp is the same mechanism in heat mode, with its own settings."""
+    await _setup(hass)
+    _confirm_fan_by_push(hass, api)
+    api.get_device_params.return_value = {"pwr": 1, "ac_mode": 1, "ac_mark": 3}
+    assert hass.states.get(WARMUP_TARGET_FAN).state == "low"
+
+    await _service(hass, "switch", "turn_on", entity_id=WARMUP)
+    assert _commands(api) == [{"pwr": 1, "ac_mode": 1, "ac_mark": 3}]
+    assert hass.states.get(WARMUP).state == "on"
+    assert hass.states.get(SWITCH).state == "off"
+    assert hass.states.get(CLIMATE).state == "heat"
+
+    await _expire(hass, 10)
+    assert _commands(api)[-1] == {"ac_mark": 1}
+    assert hass.states.get(WARMUP).state == "off"
+
+
+async def test_warmup_end_skipped_when_mode_changed(
+    hass: HomeAssistant, api: MagicMock
+) -> None:
+    """WarmUp leaves the AC alone if it is no longer heating at the end."""
+    await _setup(hass)
+    await _service(hass, "switch", "turn_on", entity_id=WARMUP)
+    api.get_device_params.return_value = dict(COOLING_HIGH)  # now cooling
+
+    await _expire(hass, 10)
+
+    assert len(_commands(api)) == 1
+    assert hass.states.get(WARMUP).state == "off"
+
+
+async def test_starting_one_profile_ends_the_other(hass: HomeAssistant) -> None:
+    """CoolDown and WarmUp never run together."""
+    await _setup(hass)
+    await _service(hass, "switch", "turn_on", entity_id=SWITCH)
+
+    await _service(hass, "switch", "turn_on", entity_id=WARMUP)
+    await hass.async_block_till_done()
+
+    assert hass.states.get(SWITCH).state == "off"
+    assert hass.states.get(WARMUP).state == "on"
+
+
+async def test_profiles_have_separate_settings(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """Changing a WarmUp setting does not touch CoolDown."""
+    await _setup(hass)
+
+    await _service(
+        hass, "select", "select_option", entity_id=WARMUP_TARGET_FAN, option="silent"
+    )
+
+    assert hass.states.get(WARMUP_TARGET_FAN).state == "silent"
+    assert hass.states.get(TARGET_FAN).state == "low"
+    warmup_key = f"{DOMAIN}.{ENTRY_ID}.warmup"
+    assert (
+        hass_storage[warmup_key]["data"]["settings"][DEVICE_ID]["target_fan"]
+        == "silent"
+    )
+
+
+async def test_warmup_services(hass: HomeAssistant, api: MagicMock) -> None:
+    """start_warmup / cancel_warmup work like their CoolDown counterparts."""
+    await _setup(hass)
+
+    await _service(
+        hass, DOMAIN, "start_warmup", entity_id=CLIMATE, target_fan_mode="silent"
+    )
+    assert _commands(api) == [{"pwr": 1, "ac_mode": 1, "ac_mark": 3}]
+    assert hass.states.get(WARMUP).attributes["target_fan_mode"] == 5
+
+    await _service(hass, DOMAIN, "cancel_warmup", entity_id=WARMUP)
+    assert _commands(api)[-1] == {"ac_mark": 5}
+    assert hass.states.get(WARMUP).state == "off"

@@ -10,9 +10,10 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 
+from .boost import PROFILES
 from .climate import FAN_MODE_MAP
 from .const import (
-    COOLDOWN_DURATION_MAP,
+    BOOST_DURATION_MAP,
     DOMAIN,
     OFF_TIMER_DURATION_MAP,
     OFF_TIMER_OPTION_OFF,
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-    from .cooldown import CoolDownManager
+    from .boost import BoostManager
     from .coordinator import AuxCloudCoordinator
     from .timer import OffTimerManager
 
@@ -33,39 +34,31 @@ FAN_MODE_OPTIONS = list(FAN_MODE_MAP.values())
 
 
 @dataclass(frozen=True, slots=True)
-class CoolDownSettingDescription:
-    """One CoolDown setting exposed as a select."""
+class BoostSettingDescription:
+    """One CoolDown/WarmUp setting exposed as a select."""
 
-    setting: str  # CoolDownSettings field
-    unique_suffix: str
+    setting: str  # BoostSettings field
+    suffix: str  # unique_id / translation_key suffix after the profile key
     name: str
-    translation_key: str
     icon: str
     options: tuple[str, ...]
 
 
-COOLDOWN_SETTINGS = (
-    CoolDownSettingDescription(
-        "duration",
-        "cooldown_duration",
-        "CoolDown Duration",
-        f"{DOMAIN}_cooldown_duration",
-        "mdi:timer-cog",
-        tuple(COOLDOWN_DURATION_MAP),
+BOOST_SETTINGS = (
+    BoostSettingDescription(
+        "duration", "duration", "Duration", "mdi:timer-cog", tuple(BOOST_DURATION_MAP)
     ),
-    CoolDownSettingDescription(
+    BoostSettingDescription(
         "start_fan",
-        "cooldown_starting_fan",
-        "CoolDown Starting Fan",
-        f"{DOMAIN}_cooldown_starting_fan",
+        "starting_fan",
+        "Starting Fan",
         "mdi:fan-chevron-up",
         tuple(FAN_MODE_OPTIONS),
     ),
-    CoolDownSettingDescription(
+    BoostSettingDescription(
         "target_fan",
-        "cooldown_target_fan",
-        "CoolDown Target Fan",
-        f"{DOMAIN}_cooldown_target_fan",
+        "target_fan",
+        "Target Fan",
         "mdi:fan-chevron-down",
         tuple(FAN_MODE_OPTIONS),
     ),
@@ -86,16 +79,17 @@ async def async_setup_entry(
             TornadoOffTimerSelect(coordinator, entry_data["off_timers"], device)
         )
         entities.extend(
-            TornadoCoolDownSettingSelect(
-                coordinator, entry_data["cooldown"], device, description
+            TornadoBoostSettingSelect(
+                coordinator, entry_data[profile.key], device, description
             )
-            for description in COOLDOWN_SETTINGS
+            for profile in PROFILES
+            for description in BOOST_SETTINGS
         )
     async_add_entities(entities)
 
 
-class TornadoCoolDownSettingSelect(SelectEntity):
-    """A CoolDown setting; changes apply to the next CoolDown."""
+class TornadoBoostSettingSelect(SelectEntity):
+    """A CoolDown/WarmUp setting; changes apply to the next run."""
 
     _attr_should_poll = False
     _attr_entity_category = EntityCategory.CONFIG
@@ -103,24 +97,28 @@ class TornadoCoolDownSettingSelect(SelectEntity):
     def __init__(
         self,
         coordinator: AuxCloudCoordinator,
-        cooldown: CoolDownManager,
+        boost: BoostManager,
         device: dict,
-        description: CoolDownSettingDescription,
+        description: BoostSettingDescription,
     ) -> None:
         """Initialize the setting select."""
+        profile = boost.profile
         self._coordinator = coordinator
-        self._cooldown = cooldown
+        self._boost = boost
         self._description = description
         self._device_id = device["endpointId"]
-        self._attr_unique_id = f"{device['endpointId']}_{description.unique_suffix}"
+        self._attr_unique_id = (
+            f"{device['endpointId']}_{profile.key}_{description.suffix}"
+        )
         self._attr_device_info = {
             "identifiers": {(DOMAIN, device["endpointId"])},
             "name": f"Tornado AC {device.get('friendlyName')}",
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} {description.name}"
-        self._attr_translation_key = description.translation_key
+        device_name = f"Tornado AC {device.get('friendlyName')}"
+        self._attr_name = f"{device_name} {profile.label} {description.name}"
+        self._attr_translation_key = f"{DOMAIN}_{profile.key}_{description.suffix}"
         self._attr_icon = description.icon
         self._attr_options = list(description.options)
 
@@ -132,7 +130,7 @@ class TornadoCoolDownSettingSelect(SelectEntity):
     @property
     def current_option(self) -> str:
         """Return the stored setting."""
-        settings = self._cooldown.get_settings(self._device_id)
+        settings = self._boost.get_settings(self._device_id)
         return getattr(settings, self._description.setting)
 
     async def async_added_to_hass(self) -> None:
@@ -141,7 +139,7 @@ class TornadoCoolDownSettingSelect(SelectEntity):
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
-                self._cooldown.signal(self._device_id),
+                self._boost.signal(self._device_id),
                 self.async_write_ha_state,
             )
         )
@@ -154,7 +152,7 @@ class TornadoCoolDownSettingSelect(SelectEntity):
         if option not in self._attr_options:
             msg = f"Invalid option: {option}"
             raise ValueError(msg)
-        await self._cooldown.async_update_settings(
+        await self._boost.async_update_settings(
             self._device_id, **{self._description.setting: option}
         )
 

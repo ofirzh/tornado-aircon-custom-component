@@ -108,6 +108,39 @@
           "11h": "11 часов",
           "12h": "12 часов"
         }
+      },
+      "tornado_warmup_duration": {
+        "name": "WarmUp: длительность",
+        "state": {
+          "1min": "1 минута",
+          "3min": "3 минуты",
+          "5min": "5 минут",
+          "10min": "10 минут",
+          "15min": "15 минут",
+          "30min": "30 минут"
+        }
+      },
+      "tornado_warmup_starting_fan": {
+        "name": "WarmUp: стартовая скорость",
+        "state": {
+          "auto": "Авто",
+          "low": "Низкий",
+          "medium": "Средний",
+          "high": "Высокий",
+          "turbo": "Турбо",
+          "silent": "Тихий"
+        }
+      },
+      "tornado_warmup_target_fan": {
+        "name": "WarmUp: конечная скорость",
+        "state": {
+          "auto": "Авто",
+          "low": "Низкий",
+          "medium": "Средний",
+          "high": "Высокий",
+          "turbo": "Турбо",
+          "silent": "Тихий"
+        }
       }
     },
     "switch": {
@@ -120,13 +153,41 @@
       "tornado_cooldown": {
         "name": "Быстрое охлаждение",
         "state_attributes": {
-          "cooldown_active": "Быстрое охлаждение активно",
-          "cooldown_duration": "Длительность быстрого охлаждения",
-          "starting_fan_mode": "Начальный режим вентилятора",
-          "target_fan_mode": "Целевой режим вентилятора",
-          "cooldown_start_time": "Время запуска быстрого охлаждения",
-          "remaining_seconds": "Оставшиеся секунды",
-          "remaining_minutes": "Оставшиеся минуты"
+          "duration": {
+            "name": "Длительность"
+          },
+          "starting_fan_mode": {
+            "name": "Стартовая скорость"
+          },
+          "target_fan_mode": {
+            "name": "Конечная скорость"
+          },
+          "end_time": {
+            "name": "Время окончания"
+          },
+          "remaining_seconds": {
+            "name": "Осталось секунд"
+          }
+        }
+      },
+      "tornado_warmup": {
+        "name": "WarmUp",
+        "state_attributes": {
+          "duration": {
+            "name": "Длительность"
+          },
+          "starting_fan_mode": {
+            "name": "Стартовая скорость"
+          },
+          "target_fan_mode": {
+            "name": "Конечная скорость"
+          },
+          "end_time": {
+            "name": "Время окончания"
+          },
+          "remaining_seconds": {
+            "name": "Осталось секунд"
+          }
         }
       }
     }
@@ -167,6 +228,28 @@
     "cancel_cooldown": {
       "name": "Остановить CoolDown",
       "description": "Остановить CoolDown сейчас и переключить на конечную скорость"
+    },
+    "start_warmup": {
+      "name": "Запустить WarmUp",
+      "description": "Включить обогрев на стартовой скорости, затем переключить на конечную. Пустые поля берутся из сохранённых настроек WarmUp.",
+      "fields": {
+        "duration": {
+          "name": "Длительность",
+          "description": "Сколько работать на стартовой скорости"
+        },
+        "starting_fan_mode": {
+          "name": "Стартовая скорость",
+          "description": "Скорость вентилятора во время WarmUp"
+        },
+        "target_fan_mode": {
+          "name": "Конечная скорость",
+          "description": "Скорость вентилятора после WarmUp"
+        }
+      }
+    },
+    "cancel_warmup": {
+      "name": "Остановить WarmUp",
+      "description": "Остановить WarmUp сейчас и переключить на конечную скорость"
     }
   },
   "selector": {

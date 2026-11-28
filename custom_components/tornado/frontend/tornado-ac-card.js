@@ -29,8 +29,9 @@ const STRINGS = {
     options: "Options",
     more: "More",
     cooldown: "CoolDown",
-    cooldownInfo: "{from} → {to} · {min} min",
-    cooldownLeft: "{left} left",
+    warmup: "WarmUp",
+    boostInfo: "{from} → {to} · {min} min",
+    boostLeft: "{left} left",
     cdDuration: "Duration",
     cdStart: "Start",
     cdThen: "Then",
@@ -62,8 +63,9 @@ const STRINGS = {
     options: "Опции",
     more: "Ещё",
     cooldown: "CoolDown",
-    cooldownInfo: "{from} → {to} · {min} мин",
-    cooldownLeft: "осталось {left}",
+    warmup: "WarmUp",
+    boostInfo: "{from} → {to} · {min} мин",
+    boostLeft: "осталось {left}",
     cdDuration: "Длительность",
     cdStart: "Старт",
     cdThen: "Потом",
@@ -95,8 +97,9 @@ const STRINGS = {
     options: "אפשרויות",
     more: "עוד",
     cooldown: "CoolDown",
-    cooldownInfo: "{from} ← {to} · {min} דק׳",
-    cooldownLeft: "נותרו {left}",
+    warmup: "WarmUp",
+    boostInfo: "{from} ← {to} · {min} דק׳",
+    boostLeft: "נותרו {left}",
     cdDuration: "משך",
     cdStart: "התחלה",
     cdThen: "אחר כך",
@@ -142,9 +145,14 @@ const PRIMARY_MODES = ["cool", "heat", "fan_only"];
 const PRIMARY_FANS = ["silent", "low", "medium", "high"];
 // ac_mark values reported by the CoolDown switch attributes.
 const FAN_BY_VALUE = ["auto", "low", "medium", "high", "turbo", "silent"];
-// Fan speeds offered in the CoolDown settings panel.
-const COOLDOWN_START_FANS = ["medium", "high", "turbo"];
-const COOLDOWN_TARGET_FANS = ["silent", "low", "medium"];
+// Fan speeds offered in the CoolDown / WarmUp settings panels.
+const BOOST_START_FANS = ["medium", "high", "turbo"];
+const BOOST_TARGET_FANS = ["silent", "low", "medium"];
+// CoolDown and WarmUp share one mechanism; they differ in mode and look.
+const BOOSTS = [
+  { key: "cooldown", icon: "mdi:snowflake-alert", color: "var(--state-climate-cool-color, #2b9af9)" },
+  { key: "warmup", icon: "mdi:sun-thermometer", color: "var(--state-climate-heat-color, #ff8100)" },
+];
 const TEMP_DEBOUNCE_MS = 1200;
 
 // translation_key -> config key, with an entity_id suffix fallback.
@@ -153,10 +161,14 @@ const RELATED = {
   timer_end_entity: { domain: "sensor", key: "tornado_off_timer_end", suffix: "_off_timer_status" },
   sleep_entity: { domain: "switch", key: "tornado_sleep_mode", suffix: "_sleep_mode" },
   eco_entity: { domain: "switch", key: "tornado_eco_mode", suffix: "_eco_mode" },
-  cooldown_entity: { domain: "switch", key: "tornado_cooldown", suffix: "_cooldown" },
-  cooldown_duration_entity: { domain: "select", key: "tornado_cooldown_duration", suffix: "_cooldown_duration" },
-  cooldown_start_entity: { domain: "select", key: "tornado_cooldown_starting_fan", suffix: "_cooldown_starting_fan" },
-  cooldown_target_entity: { domain: "select", key: "tornado_cooldown_target_fan", suffix: "_cooldown_target_fan" },
+  ...Object.fromEntries(
+    ["cooldown", "warmup"].flatMap((b) => [
+      [`${b}_entity`, { domain: "switch", key: `tornado_${b}`, suffix: `_${b}` }],
+      [`${b}_duration_entity`, { domain: "select", key: `tornado_${b}_duration`, suffix: `_${b}_duration` }],
+      [`${b}_start_entity`, { domain: "select", key: `tornado_${b}_starting_fan`, suffix: `_${b}_starting_fan` }],
+      [`${b}_target_entity`, { domain: "select", key: `tornado_${b}_target_fan`, suffix: `_${b}_target_fan` }],
+    ]),
+  ),
 };
 
 function escapeHtml(value) {
@@ -461,41 +473,21 @@ class TornadoAcCard extends HTMLElement {
       }
     }
 
-    const cooldownId = this._related("cooldown_entity");
-    const cooldown = cooldownId && this._hass.states[cooldownId];
-    const cooldownOn = cooldown?.state === "on";
+    const boosts = BOOSTS.map((b) => {
+      const id = this._related(`${b.key}_entity`);
+      return { ...b, id, state: id && this._hass.states[id] };
+    }).filter((b) => b.state);
+    const running = boosts.find((b) => b.state.state === "on");
     const open = Boolean(this._expanded.options);
-    if (cooldown) {
-      buttons.push(`<button class="seg inline ${cooldownOn ? "active" : open ? "open" : ""}"
-        data-action="more" data-value="options">
-        <ha-icon icon="${cooldownOn ? "mdi:snowflake-alert" : "mdi:dots-horizontal"}"></ha-icon>
-        <span>${cooldownOn ? this._t("cooldown") : `${this._t("more")} ${open ? "▴" : "▾"}`}</span></button>`);
+    if (boosts.length) {
+      buttons.push(`<button class="seg inline ${running ? "active" : open ? "open" : ""}"
+        ${running ? `style="--chip-color:${running.color}"` : ""} data-action="more" data-value="options">
+        <ha-icon icon="${running ? running.icon : "mdi:dots-horizontal"}"></ha-icon>
+        <span>${running ? this._t(running.key) : `${this._t("more")} ${open ? "▴" : "▾"}`}</span></button>`);
     }
     if (!buttons.length) return "";
 
-    let extra = "";
-    if (cooldown && open) {
-      const ca = cooldown.attributes;
-      const from = this._t("fans")[FAN_BY_VALUE[ca.starting_fan_mode]] ?? ca.starting_fan_mode;
-      const to = this._t("fans")[FAN_BY_VALUE[ca.target_fan_mode]] ?? ca.target_fan_mode;
-      let info = this._t("cooldownInfo", { from, to, min: ca.cooldown_duration ?? "" });
-      const end = ca.end_time ? new Date(ca.end_time) : null;
-      if (cooldownOn && end && !Number.isNaN(end.getTime())) {
-        info = this._t("cooldownLeft", { left: this._formatLeft(end.getTime() - Date.now()) });
-      }
-      const settingsOpen = Boolean(this._expanded.cooldown_settings);
-      extra = `<div class="segments extra cooldown">
-          <button class="seg inline wide ${cooldownOn ? "active" : ""}" data-action="toggle"
-            data-value="${escapeHtml(cooldownId)}" ${cooldown.state === "unavailable" ? "disabled" : ""}>
-            <ha-icon icon="mdi:snowflake-alert"></ha-icon><span>${this._t("cooldown")}</span>
-            <span class="hint">${escapeHtml(info)}</span></button>
-          <button class="seg ${settingsOpen ? "open" : ""}" data-action="more" data-value="cooldown_settings"
-            aria-label="${this._t("settings")}" title="${this._t("settings")}">
-            <ha-icon icon="mdi:cog"></ha-icon></button>
-        </div>
-        ${settingsOpen ? this._cooldownSettings() : ""}`;
-    }
-
+    const extra = open ? boosts.map((b) => this._boostRow(b)).join("") : "";
     return `<div class="section">
         <div class="section-title">${this._t("options")}</div>
         <div class="segments" style="--count:${buttons.length}">${buttons.join("")}</div>
@@ -503,7 +495,32 @@ class TornadoAcCard extends HTMLElement {
       </div>`;
   }
 
-  _cooldownSettings() {
+  _boostRow(boost) {
+    const { key, id, state, icon, color } = boost;
+    const on = state.state === "on";
+    const a = state.attributes;
+    const from = this._t("fans")[FAN_BY_VALUE[a.starting_fan_mode]] ?? a.starting_fan_mode;
+    const to = this._t("fans")[FAN_BY_VALUE[a.target_fan_mode]] ?? a.target_fan_mode;
+    let info = this._t("boostInfo", { from, to, min: a.duration ?? "" });
+    const end = a.end_time ? new Date(a.end_time) : null;
+    if (on && end && !Number.isNaN(end.getTime())) {
+      info = this._t("boostLeft", { left: this._formatLeft(end.getTime() - Date.now()) });
+    }
+    const settingsKey = `${key}_settings`;
+    const settingsOpen = Boolean(this._expanded[settingsKey]);
+    return `<div class="segments extra boost" style="--boost-color:${color}">
+        <button class="seg inline wide ${on ? "active" : ""}" data-action="toggle"
+          data-value="${escapeHtml(id)}" ${state.state === "unavailable" ? "disabled" : ""}>
+          <ha-icon icon="${icon}"></ha-icon><span>${this._t(key)}</span>
+          <span class="hint">${escapeHtml(info)}</span></button>
+        <button class="seg ${settingsOpen ? "open" : ""}" data-action="more" data-value="${settingsKey}"
+          aria-label="${this._t("settings")}" title="${this._t("settings")}">
+          <ha-icon icon="mdi:cog"></ha-icon></button>
+      </div>
+      ${settingsOpen ? this._boostSettings(key, color) : ""}`;
+  }
+
+  _boostSettings(key, color) {
     const row = (configKey, label, shown, format) => {
       const id = this._related(configKey);
       const select = id && this._hass.states[id];
@@ -524,10 +541,10 @@ class TornadoAcCard extends HTMLElement {
       const m = /^(\d+)min$/.exec(o);
       return m ? `${m[1]} ${this._t("min")}` : o;
     };
-    return `<div class="settings-panel">
-        ${row("cooldown_duration_entity", this._t("cdDuration"), null, minutes)}
-        ${row("cooldown_start_entity", this._t("cdStart"), COOLDOWN_START_FANS, fan)}
-        ${row("cooldown_target_entity", this._t("cdThen"), COOLDOWN_TARGET_FANS, fan)}
+    return `<div class="settings-panel" style="--boost-color:${color}">
+        ${row(`${key}_duration_entity`, this._t("cdDuration"), null, minutes)}
+        ${row(`${key}_start_entity`, this._t("cdStart"), BOOST_START_FANS, fan)}
+        ${row(`${key}_target_entity`, this._t("cdThen"), BOOST_TARGET_FANS, fan)}
       </div>`;
   }
 
@@ -711,14 +728,15 @@ class TornadoAcCard extends HTMLElement {
       .segments.extra { margin-top: -2px; }
       .seg.wide { justify-content: flex-start; padding: 10px 12px; }
       .seg .hint { margin-inline-start: auto; color: inherit; opacity: .75; font-size: 0.95em; }
-      .segments.cooldown { grid-template-columns: minmax(0, 1fr) 48px; }
+      .segments.boost { grid-template-columns: minmax(0, 1fr) 48px; }
+      .segments.boost .seg, .settings-panel .chip { --chip-color: var(--boost-color); }
       .settings-panel {
         display: flex; flex-direction: column; gap: 10px; padding: 12px;
         border: 1px solid var(--divider-color, #ddd); border-radius: 12px;
       }
       .setting { display: flex; flex-direction: column; gap: 6px; }
       .setting-label { color: var(--secondary-text-color); font-size: 0.85em; }
-      .settings-panel .chip { --chip-color: var(--state-climate-cool-color, #2b9af9); }
+
       .seg span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
       .seg ha-icon { --mdc-icon-size: 22px; }
       .seg.active { background: var(--chip-color); color: #fff; }

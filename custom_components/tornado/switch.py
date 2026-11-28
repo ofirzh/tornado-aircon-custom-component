@@ -15,14 +15,15 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from .boost import PROFILES
 from .climate import FAN_MODE_MAP_REVERSE
-from .const import COOLDOWN_DURATION_MAP, DOMAIN
+from .const import BOOST_DURATION_MAP, DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-    from .cooldown import CoolDownManager
+    from .boost import BoostManager
     from .coordinator import AuxCloudCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,13 +65,10 @@ async def async_setup_entry(
                     )
                 )
 
-                # Add CoolDown switch
-                entities.append(
-                    TornadoCoolDownSwitch(
-                        coordinator,
-                        entry_data["cooldown"],
-                        device,
-                    )
+                # CoolDown and WarmUp switches
+                entities.extend(
+                    TornadoBoostSwitch(coordinator, entry_data[profile.key], device)
+                    for profile in PROFILES
                 )
             except Exception:
                 _LOGGER.exception(
@@ -287,31 +285,32 @@ class TornadoEcoModeSwitch(CoordinatorEntity, SwitchEntity):
             )
 
 
-class TornadoCoolDownSwitch(SwitchEntity):
-    """CoolDown: on while it runs; turning it off switches to the target speed."""
+class TornadoBoostSwitch(SwitchEntity):
+    """CoolDown / WarmUp: on while it runs; off switches to the target speed."""
 
     _attr_should_poll = False
-    _attr_icon = "mdi:snowflake-thermometer"
 
     def __init__(
         self,
         coordinator: AuxCloudCoordinator,
-        cooldown: CoolDownManager,
+        boost: BoostManager,
         device: dict,
     ) -> None:
-        """Initialize the CoolDown switch."""
+        """Initialize the boost switch."""
+        profile = boost.profile
         self._coordinator = coordinator
-        self._cooldown = cooldown
+        self._boost = boost
         self._device_id = device["endpointId"]
-        self._attr_unique_id = f"{device['endpointId']}_cooldown"
+        self._attr_unique_id = f"{device['endpointId']}_{profile.key}"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, device["endpointId"])},
             "name": f"Tornado AC {device.get('friendlyName')}",
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} CoolDown"
-        self._attr_translation_key = f"{DOMAIN}_cooldown"
+        self._attr_name = f"Tornado AC {device.get('friendlyName')} {profile.label}"
+        self._attr_translation_key = f"{DOMAIN}_{profile.key}"
+        self._attr_icon = profile.icon
 
     @property
     def available(self) -> bool:
@@ -320,16 +319,16 @@ class TornadoCoolDownSwitch(SwitchEntity):
 
     @property
     def is_on(self) -> bool:
-        """Return whether CoolDown is running."""
-        return self._cooldown.get_run(self._device_id) is not None
+        """Return whether the boost is running."""
+        return self._boost.get_run(self._device_id) is not None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Expose the plan (fan values as ac_mark numbers) and the end time."""
-        run = self._cooldown.get_run(self._device_id)
-        settings = run.settings if run else self._cooldown.get_settings(self._device_id)
+        run = self._boost.get_run(self._device_id)
+        settings = run.settings if run else self._boost.get_settings(self._device_id)
         attributes: dict[str, Any] = {
-            "cooldown_duration": COOLDOWN_DURATION_MAP[settings.duration],
+            "duration": BOOST_DURATION_MAP[settings.duration],
             "starting_fan_mode": FAN_MODE_MAP_REVERSE[settings.start_fan],
             "target_fan_mode": FAN_MODE_MAP_REVERSE[settings.target_fan],
             "end_time": run.end.isoformat() if run else None,
@@ -340,12 +339,12 @@ class TornadoCoolDownSwitch(SwitchEntity):
         return attributes
 
     async def async_added_to_hass(self) -> None:
-        """Follow CoolDown and device availability changes."""
+        """Follow boost and device availability changes."""
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
-                self._cooldown.signal(self._device_id),
+                self._boost.signal(self._device_id),
                 self.async_write_ha_state,
             )
         )
@@ -354,9 +353,9 @@ class TornadoCoolDownSwitch(SwitchEntity):
         )
 
     async def async_turn_on(self, **_kwargs: Any) -> None:
-        """Start CoolDown (turns the AC on in cool mode)."""
-        await self._cooldown.async_begin(self._device_id)
+        """Start the boost (turns the AC on in the profile's mode)."""
+        await self._boost.async_begin(self._device_id)
 
     async def async_turn_off(self, **_kwargs: Any) -> None:
-        """Stop CoolDown early and switch to the target speed."""
-        await self._cooldown.async_stop(self._device_id)
+        """Stop early and switch to the target speed."""
+        await self._boost.async_stop(self._device_id)

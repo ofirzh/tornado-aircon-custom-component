@@ -108,6 +108,39 @@
           "11h": "11 שעות",
           "12h": "12 שעות"
         }
+      },
+      "tornado_warmup_duration": {
+        "name": "WarmUp: משך",
+        "state": {
+          "1min": "דקה אחת",
+          "3min": "3 דקות",
+          "5min": "5 דקות",
+          "10min": "10 דקות",
+          "15min": "15 דקות",
+          "30min": "30 דקות"
+        }
+      },
+      "tornado_warmup_starting_fan": {
+        "name": "WarmUp: מהירות התחלתית",
+        "state": {
+          "auto": "אוטומטי",
+          "low": "נמוך",
+          "medium": "בינוני",
+          "high": "גבוה",
+          "turbo": "טורבו",
+          "silent": "שקט"
+        }
+      },
+      "tornado_warmup_target_fan": {
+        "name": "WarmUp: מהירות יעד",
+        "state": {
+          "auto": "אוטומטי",
+          "low": "נמוך",
+          "medium": "בינוני",
+          "high": "גבוה",
+          "turbo": "טורבו",
+          "silent": "שקט"
+        }
       }
     },
     "switch": {
@@ -120,13 +153,41 @@
       "tornado_cooldown": {
         "name": "קירור מהיר",
         "state_attributes": {
-          "cooldown_active": "קירור מהיר פעיל",
-          "cooldown_duration": "משך קירור מהיר",
-          "starting_fan_mode": "מצב מאוורר התחלתי",
-          "target_fan_mode": "מצב מאוורר יעד",
-          "cooldown_start_time": "זמן התחלת קירור מהיר",
-          "remaining_seconds": "שניות נותרות",
-          "remaining_minutes": "דקות נותרות"
+          "duration": {
+            "name": "משך"
+          },
+          "starting_fan_mode": {
+            "name": "מהירות התחלתית"
+          },
+          "target_fan_mode": {
+            "name": "מהירות יעד"
+          },
+          "end_time": {
+            "name": "זמן סיום"
+          },
+          "remaining_seconds": {
+            "name": "שניות שנותרו"
+          }
+        }
+      },
+      "tornado_warmup": {
+        "name": "WarmUp",
+        "state_attributes": {
+          "duration": {
+            "name": "משך"
+          },
+          "starting_fan_mode": {
+            "name": "מהירות התחלתית"
+          },
+          "target_fan_mode": {
+            "name": "מהירות יעד"
+          },
+          "end_time": {
+            "name": "זמן סיום"
+          },
+          "remaining_seconds": {
+            "name": "שניות שנותרו"
+          }
         }
       }
     }
@@ -167,6 +228,28 @@
     "cancel_cooldown": {
       "name": "עצירת CoolDown",
       "description": "עצירת CoolDown עכשיו ומעבר למהירות היעד"
+    },
+    "start_warmup": {
+      "name": "הפעלת WarmUp",
+      "description": "הפעלת חימום במהירות ההתחלתית ולאחר מכן מעבר למהירות היעד. שדות ריקים לוקחים את הגדרות WarmUp השמורות.",
+      "fields": {
+        "duration": {
+          "name": "משך",
+          "description": "כמה זמן לפעול במהירות ההתחלתית"
+        },
+        "starting_fan_mode": {
+          "name": "מהירות התחלתית",
+          "description": "מהירות המאוורר במהלך WarmUp"
+        },
+        "target_fan_mode": {
+          "name": "מהירות יעד",
+          "description": "מהירות המאוורר אחרי WarmUp"
+        }
+      }
+    },
+    "cancel_warmup": {
+      "name": "עצירת WarmUp",
+      "description": "עצירת WarmUp עכשיו ומעבר למהירות היעד"
     }
   },
   "selector": {

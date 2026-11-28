@@ -69,3 +69,39 @@ cancel_cooldown:
       integration: tornado
     entity:
       integration: tornado
+
+start_warmup:
+  target:
+    device:
+      integration: tornado
+    entity:
+      integration: tornado
+  fields:
+    duration:
+      required: false
+      example: "10min"
+      selector:
+        select:
+          translation_key: cooldown_duration
+          options: ["1min", "3min", "5min", "10min", "15min", "30min"]
+    starting_fan_mode:
+      required: false
+      example: "high"
+      selector:
+        select:
+          translation_key: fan_mode
+          options: ["auto", "low", "medium", "high", "turbo", "silent"]
+    target_fan_mode:
+      required: false
+      example: "low"
+      selector:
+        select:
+          translation_key: fan_mode
+          options: ["auto", "low", "medium", "high", "turbo", "silent"]
+
+cancel_warmup:
+  target:
+    device:
+      integration: tornado
+    entity:
+      integration: tornado
