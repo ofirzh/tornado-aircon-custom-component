@@ -13,9 +13,12 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
 from .const import (
     DOMAIN,
     OFF_TIMER_DURATION_MAP,
+    OFF_TIMER_OPTION_OFF,
     COOLDOWN_DURATION_MAP,
 )
 from .climate import FAN_MODE_MAP, FAN_MODE_MAP_REVERSE
@@ -25,6 +28,7 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
     from .coordinator import AuxCloudCoordinator
+    from .timer import OffTimerManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,14 +88,15 @@ async def async_setup_entry(
                 )
                 _LOGGER.info("Created cooldown duration select for device %s", device.get("endpointId"))
                 
-                # Add Off Timer Duration select (Configuration section)
+                # Add Off Timer select (Controls section)
                 entities.append(
-                    TornadoOffTimerDurationSelect(
+                    TornadoOffTimerSelect(
                         coordinator,
+                        entry_data["off_timers"],
                         device,
                     )
                 )
-                _LOGGER.info("Created off timer duration select for device %s", device.get("endpointId"))
+                _LOGGER.info("Created off timer select for device %s", device.get("endpointId"))
                               
             except Exception:
                 _LOGGER.exception(
@@ -336,17 +341,23 @@ class TornadoCoolDownTargetFanSelect(CoordinatorEntity, SelectEntity):
         self.async_write_ha_state()
 
 
-class TornadoOffTimerDurationSelect(CoordinatorEntity, SelectEntity):
-    """Representation of a Tornado AC Off Timer Duration select."""
+class TornadoOffTimerSelect(SelectEntity):
+    """Off timer: pick a duration to start it, "off" to cancel it."""
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:timer-outline"
 
     def __init__(
         self,
         coordinator: AuxCloudCoordinator,
+        timers: OffTimerManager,
         device: dict,
     ) -> None:
-        """Initialize the off timer duration select."""
-        super().__init__(coordinator)
+        """Initialize the off timer select."""
+        self._coordinator = coordinator
+        self._timers = timers
         self._device_id = device["endpointId"]
+        # Keeps the unique_id (and entity_id) of the former duration select.
         self._attr_unique_id = f"{device['endpointId']}_off_timer_duration"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, device["endpointId"])},
@@ -354,68 +365,51 @@ class TornadoOffTimerDurationSelect(CoordinatorEntity, SelectEntity):
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
+        self._attr_name = f"Tornado AC {device.get('friendlyName')} Off Timer"
+        self._attr_translation_key = f"{DOMAIN}_off_timer"
+        self._attr_options = [OFF_TIMER_OPTION_OFF, *OFF_TIMER_DURATION_MAP]
 
-        # Off timer duration options
-        self._attr_options = list(OFF_TIMER_DURATION_MAP.keys())
-        self._attr_current_option = "30m"  # Default to 30 minutes
+    @property
+    def available(self) -> bool:
+        """Return whether the device is known to the coordinator."""
+        return self._coordinator.get_device(self._device_id) is not None
 
-        # Set up select entity attributes - Configuration section
-        self.entity_description = SelectEntityDescription(
-            key=self._attr_unique_id,
-            name=f"Tornado AC {device.get('friendlyName')} Off Timer Duration",
-            translation_key=f"{DOMAIN}_off_timer_duration",
+    @property
+    def current_option(self) -> str:
+        """Return the running timer's duration, or "off"."""
+        timer = self._timers.get(self._device_id)
+        return timer.duration if timer else OFF_TIMER_OPTION_OFF
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose the turn-off time for automations."""
+        timer = self._timers.get(self._device_id)
+        return {"end_time": timer.end.isoformat() if timer else None}
+
+    async def async_added_to_hass(self) -> None:
+        """Follow timer changes."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                self._timers.signal(self._device_id),
+                self.async_write_ha_state,
+            )
+        )
+        # Availability follows the device in coordinator data.
+        self.async_on_remove(
+            self._coordinator.async_add_listener(self.async_write_ha_state)
         )
 
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} Off Timer Duration"
-        self._attr_icon = "mdi:timer-cog"
-        
-        _LOGGER.info("Off timer duration select initialized for device %s", self._device_id)
-
-    @property
-    def entity_category(self) -> EntityCategory | None:
-        """Return the entity category (Configuration section)."""
-        return EntityCategory.CONFIG  # Configuration section
-
-    @property
-    def current_option(self) -> str | None:
-        """Return the current selected option."""
-        return self._attr_current_option
-
-    @property
-    def options(self) -> list[str]:
-        """Return the list of available options."""
-        return self._attr_options
-
     async def async_select_option(self, option: str) -> None:
-        """Change the selected option."""
-        if option not in self._attr_options:
-            _LOGGER.error("Invalid off timer duration option: %s", option)
-            return
-
-        try:
-            # Parse duration from option string
-            duration_minutes = OFF_TIMER_DURATION_MAP.get(option, 30)
-            
-            _LOGGER.info(
-                "Setting off timer duration for device %s to %s (%d minutes)",
-                self._device_id, option, duration_minutes
-            )
-
-            # Update our current option
-            self._attr_current_option = option
-            self.async_write_ha_state()
-
-        except Exception:
-            _LOGGER.exception(
-                "Error setting off timer duration for device %s", self._device_id
-            )
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Handle updated data from coordinator."""
-        # Off timer duration is not dependent on device state
-        self._attr_available = True
-        self.async_write_ha_state()
+        """Start or cancel the off timer."""
+        if option == OFF_TIMER_OPTION_OFF:
+            await self._timers.async_cancel(self._device_id)
+        elif option in OFF_TIMER_DURATION_MAP:
+            await self._timers.async_set(self._device_id, option)
+        else:
+            msg = f"Invalid off timer option: {option}"
+            raise ValueError(msg)
 
 
 class TornadoCoolDownDurationSelect(CoordinatorEntity, SelectEntity):

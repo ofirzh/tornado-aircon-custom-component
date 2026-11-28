@@ -9,6 +9,8 @@ Local deviations from upstream:
   ``Crypto`` (pycryptodome).
 - ``devices.get_product_profile`` treats unknown product IDs as a standard AUX
   air conditioner, because every device this integration manages is an AC.
+- ``api.AuxCloudClient`` declares ``get_device_params`` (already implemented by
+  ``DnaClient``), used by the off timer to verify the device state.
 """
 
 from .api import (

@@ -44,6 +44,11 @@ class AuxCloudClient(Protocol):
     ) -> dict[str, Any]:
         """Set device parameters using the best available transport."""
 
+    async def get_device_params(
+        self, device: AuxDevice, params: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Read current device parameters over HTTP."""
+
     async def get_energy_statistics(self, device: AuxDevice) -> EnergyStatistics:
         """Return the daily energy consumption history of one device."""
 
