@@ -24,5 +24,5 @@ COOLDOWN_DURATION_MAP = {
     "5min": 5,
     "10min": 10,
     "15min": 15,
-    "30min": 30
+    "30min": 30,
 }

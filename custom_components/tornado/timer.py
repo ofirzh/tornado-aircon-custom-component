@@ -28,6 +28,7 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .commands import async_retry, async_send_confirmed
 from .const import DOMAIN, OFF_TIMER_DURATION_MAP
 
 if TYPE_CHECKING:
@@ -40,12 +41,6 @@ _LOGGER = logging.getLogger(__name__)
 STORAGE_VERSION = 1
 # Origin tag for the timer's own turn-off command.
 ORIGIN_OFF_TIMER = "off_timer"
-# Delay before each retry after the first attempt (seconds).
-RETRY_DELAYS: tuple[float, ...] = (30, 60, 120, 300)
-# How long to wait for the AC to report "off" after the command was accepted.
-CONFIRM_TIMEOUT = 30.0
-# Without a relay there is no push: wait this long, then read the state over HTTP.
-HTTP_VERIFY_DELAY = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,65 +218,31 @@ class OffTimerManager:
     async def _async_fire(self, endpoint_id: str, generation: int) -> None:
         """Turn the AC off, confirm it, retry on failure."""
         _LOGGER.info("Off timer for %s expired", endpoint_id)
-        for attempt, delay in enumerate((0.0, *RETRY_DELAYS), start=1):
-            if delay:
-                await asyncio.sleep(delay)
-            if not self._is_current(endpoint_id, generation):
-                return
-            try:
-                if await self._async_is_off(endpoint_id):
-                    _LOGGER.info("%s is off; off timer done", endpoint_id)
-                    await self._async_finish(endpoint_id, generation)
-                    return
-                if await self._async_turn_off_and_confirm(endpoint_id):
-                    _LOGGER.info("%s turned off by off timer", endpoint_id)
-                    await self._async_finish(endpoint_id, generation)
-                    return
-                _LOGGER.warning(
-                    "Off timer attempt %d for %s: AC did not confirm power off",
-                    attempt,
-                    endpoint_id,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Off timer attempt %d for %s failed: %s", attempt, endpoint_id, exc
-                )
-            # Drop any optimistic "off" shown in the UI.
-            await self._coordinator.async_request_refresh()
 
-        if not self._is_current(endpoint_id, generation):
-            return
-        _LOGGER.error("Off timer could not turn off %s", endpoint_id)
-        self._report_failure(endpoint_id)
-        await self._async_finish(endpoint_id, generation)
-
-    async def _async_is_off(self, endpoint_id: str) -> bool:
-        """Read the real power state from the cloud (not the optimistic cache)."""
-        params = await self._coordinator.async_query_device_params(endpoint_id)
-        return params.get("pwr") == 0
-
-    async def _async_turn_off_and_confirm(self, endpoint_id: str) -> bool:
-        """Send pwr=0 and wait until the AC itself reports it."""
-        future, remove = self._coordinator.async_wait_for_push(
-            endpoint_id, lambda params: params.get("pwr") == 0
-        )
-        try:
-            await self._coordinator.async_set_device_params(
-                endpoint_id, {"pwr": 0}, origin=ORIGIN_OFF_TIMER
+        async def _attempt() -> bool:
+            # The real state, not the optimistic cache.
+            actual = await self._coordinator.async_query_device_params(endpoint_id)
+            if actual.get("pwr") == 0:
+                return True
+            return await async_send_confirmed(
+                self._coordinator, endpoint_id, {"pwr": 0}, origin=ORIGIN_OFF_TIMER
             )
-            if self._coordinator.websocket_connected:
-                with contextlib.suppress(TimeoutError):
-                    async with asyncio.timeout(CONFIRM_TIMEOUT):
-                        await future
-                        return True
-            else:
-                await asyncio.sleep(HTTP_VERIFY_DELAY)
-            # No push (relay down or push lost): ask the cloud directly.
-            return await self._async_is_off(endpoint_id)
-        finally:
-            remove()
+
+        result = await async_retry(
+            _attempt,
+            is_current=lambda: self._is_current(endpoint_id, generation),
+            # Drop any optimistic "off" shown in the UI.
+            on_failed_attempt=self._coordinator.async_request_refresh,
+            description=f"Off timer for {endpoint_id}",
+        )
+        if result is None:
+            return
+        if result:
+            _LOGGER.info("%s is off; off timer done", endpoint_id)
+        else:
+            _LOGGER.error("Off timer could not turn off %s", endpoint_id)
+            self._report_failure(endpoint_id)
+        await self._async_finish(endpoint_id, generation)
 
     async def _async_finish(self, endpoint_id: str, generation: int) -> None:
         if not self._is_current(endpoint_id, generation):
