@@ -62,18 +62,20 @@ Turn the air conditioner off after a chosen time:
 - **Verified** - the timer only finishes once the AC reports it is off; otherwise it retries (30 s, 1, 2, 5 min) and then shows a notification.
 - **Cancellation** - turning the AC off from Home Assistant cancels the timer; turning it off with the remote or the vendor app does not.
 
-Dashboard example (thermostat with the timer below it):
+### Dashboard card
+The integration ships a **Tornado AC card** (loaded automatically, no resource to add):
+power, temperature, mode, fan, swing, Sleep/Eco and the off timer in one card.
 
 ```yaml
-type: vertical-stack
-cards:
-  - type: thermostat
-    entity: climate.tornado_ac_big_ac
-  - type: tile
-    entity: select.tornado_ac_big_ac_off_timer  # your Off Timer select
-    features:
-      - type: select-options
+type: custom:tornado-ac-card
+entity: climate.tornado_ac_big_ac
+# optional:
+name: Living room
+timer_presets: [30m, 1h, 2h, 4h]   # quick timer buttons; all durations are under "More…"
 ```
+
+The timer select/sensor and Sleep/Eco switches are found on the same device; override them with
+`timer_entity`, `timer_end_entity`, `sleep_entity`, `eco_entity` if needed.
 
 ## Usage
 

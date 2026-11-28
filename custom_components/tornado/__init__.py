@@ -4,10 +4,14 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
@@ -32,6 +36,7 @@ from .utils import find_entity_by_unique_id
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant, ServiceCall
+    from homeassistant.helpers.typing import ConfigType
 
 PLATFORMS: list[Platform] = [
     Platform.CLIMATE,
@@ -41,11 +46,36 @@ PLATFORMS: list[Platform] = [
 ]
 _LOGGER = logging.getLogger(__name__)
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARD_FILENAME = "tornado-ac-card.js"
+CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
+
 ATTR_DURATION = "duration"
 CANCEL_TIMER_SCHEMA = cv.make_entity_service_schema({})
 SET_TIMER_SCHEMA = cv.make_entity_service_schema(
     {vol.Required(ATTR_DURATION): vol.In(list(OFF_TIMER_DURATION_MAP))}
 )
+
+
+async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
+    """Serve the Tornado AC dashboard card and load it in the frontend."""
+    await _async_register_card(hass)
+    return True
+
+
+async def _async_register_card(hass: HomeAssistant) -> None:
+    """Serve frontend/tornado-ac-card.js and add it to every dashboard."""
+    path = Path(__file__).parent / "frontend" / CARD_FILENAME
+
+    def _digest() -> str:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+
+    # Content hash in the URL so browsers pick up a new card after a deploy.
+    version = await hass.async_add_executor_job(_digest)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(path), cache_headers=True)]
+    )
+    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
