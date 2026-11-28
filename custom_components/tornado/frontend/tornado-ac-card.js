@@ -24,9 +24,13 @@ const STRINGS = {
     target: "Target",
     fan: "Fan",
     swing: "Swing",
-    vertical: "Swing ↕",
-    horizontal: "Swing ↔",
+    vertical: "Swing",
+    horizontal: "Swing",
     options: "Options",
+    more: "More",
+    cooldown: "CoolDown",
+    cooldownInfo: "{from} → {to} · {min} min",
+    cooldownLeft: "{left} left",
     timer: "Off timer",
     timerOff: "No timer",
     timerAt: "Turns off at {time}",
@@ -52,6 +56,10 @@ const STRINGS = {
     vertical: "Вертикально",
     horizontal: "Горизонтально",
     options: "Опции",
+    more: "Ещё",
+    cooldown: "CoolDown",
+    cooldownInfo: "{from} → {to} · {min} мин",
+    cooldownLeft: "осталось {left}",
     timer: "Таймер выключения",
     timerOff: "Таймер не стоит",
     timerAt: "Выключится в {time}",
@@ -77,6 +85,10 @@ const STRINGS = {
     vertical: "אנכי",
     horizontal: "אופקי",
     options: "אפשרויות",
+    more: "עוד",
+    cooldown: "CoolDown",
+    cooldownInfo: "{from} ← {to} · {min} דק׳",
+    cooldownLeft: "נותרו {left}",
     timer: "טיימר כיבוי",
     timerOff: "אין טיימר",
     timerAt: "ייכבה ב־{time}",
@@ -113,6 +125,11 @@ const MODE_COLORS = {
 };
 
 const DEFAULT_PRESETS = ["30m", "1h", "2h", "4h"];
+// Shown directly; the rest of the device's modes go under "More".
+const PRIMARY_MODES = ["cool", "heat", "fan_only"];
+const PRIMARY_FANS = ["silent", "low", "medium", "high"];
+// ac_mark values reported by the CoolDown switch attributes.
+const FAN_BY_VALUE = ["auto", "low", "medium", "high", "turbo", "silent"];
 const TEMP_DEBOUNCE_MS = 1200;
 
 // translation_key -> config key, with an entity_id suffix fallback.
@@ -121,6 +138,7 @@ const RELATED = {
   timer_end_entity: { domain: "sensor", key: "tornado_off_timer_end", suffix: "_off_timer_status" },
   sleep_entity: { domain: "switch", key: "tornado_sleep_mode", suffix: "_sleep_mode" },
   eco_entity: { domain: "switch", key: "tornado_eco_mode", suffix: "_eco_mode" },
+  cooldown_entity: { domain: "switch", key: "tornado_cooldown", suffix: "_cooldown" },
 };
 
 function escapeHtml(value) {
@@ -150,7 +168,13 @@ class TornadoAcCard extends HTMLElement {
     if (!config?.entity) {
       throw new Error("entity is required (a Tornado climate entity)");
     }
-    this._config = { timer_presets: DEFAULT_PRESETS, ...config };
+    this._config = {
+      timer_presets: DEFAULT_PRESETS,
+      modes: PRIMARY_MODES,
+      fan_modes: PRIMARY_FANS,
+      ...config,
+    };
+    this._expanded = {};
     this._signature = null;
     this._render();
   }
@@ -247,6 +271,7 @@ class TornadoAcCard extends HTMLElement {
     return date.toLocaleString(locale, {
       hour: "2-digit",
       minute: "2-digit",
+      hourCycle: "h23",
       ...(sameDay ? {} : { weekday: "short" }),
     });
   }
@@ -281,24 +306,42 @@ class TornadoAcCard extends HTMLElement {
     const unit = this._hass.config?.unit_system?.temperature ?? "°C";
     const dir = this._lang === "he" ? "rtl" : "ltr";
 
-    const modes = (a.hvac_modes ?? []).filter((m) => m !== "off");
-    const modeButtons = modes
-      .map(
-        (m) => `<button class="seg mode ${m === mode ? "active" : ""}" style="--chip-color:${MODE_COLORS[m] ?? color}"
-          data-action="mode" data-value="${escapeHtml(m)}" ${unavailable ? "disabled" : ""}
-          title="${escapeHtml(this._t("modes")[m] ?? m)}">
+    const modeLabel = (m) => this._t("modes")[m] ?? m;
+    const modeGroup = this._pickerGroup({
+      kind: "mode",
+      all: (a.hvac_modes ?? []).filter((m) => m !== "off"),
+      primary: this._config.modes,
+      current: mode,
+      disabled: unavailable,
+      button: (m, extra = "") => `<button class="seg mode ${m === mode ? "active" : ""}"
+          style="--chip-color:${MODE_COLORS[m] ?? color}" data-action="mode" data-value="${escapeHtml(m)}"
+          ${unavailable ? "disabled" : ""} title="${escapeHtml(modeLabel(m))}">
           <ha-icon icon="${MODE_ICONS[m] ?? "mdi:thermostat"}"></ha-icon>
-          <span>${escapeHtml(this._t("modes")[m] ?? m)}</span></button>`,
-      )
-      .join("");
+          <span>${escapeHtml(modeLabel(m))}${extra}</span></button>`,
+      moreButton: (cur, open, disabled) => cur
+        ? `<button class="seg mode active" style="--chip-color:${MODE_COLORS[cur] ?? color}"
+            data-action="more" data-value="mode" ${disabled ? "disabled" : ""}>
+            <ha-icon icon="${MODE_ICONS[cur] ?? "mdi:thermostat"}"></ha-icon>
+            <span>${escapeHtml(modeLabel(cur))} ${open ? "▴" : "▾"}</span></button>`
+        : `<button class="seg mode ${open ? "open" : ""}" data-action="more" data-value="mode" ${disabled ? "disabled" : ""}>
+            <ha-icon icon="mdi:dots-horizontal"></ha-icon>
+            <span>${this._t("more")} ${open ? "▴" : "▾"}</span></button>`,
+    });
 
-    const fans = (a.fan_modes ?? [])
-      .map(
-        (f) => `<button class="seg ${f === a.fan_mode ? "active" : ""}"
+    const fanLabel = (f) => this._t("fans")[f] ?? f;
+    const fanGroup = this._pickerGroup({
+      kind: "fan",
+      all: a.fan_modes ?? [],
+      primary: this._config.fan_modes,
+      current: a.fan_mode,
+      disabled: !isOn,
+      button: (f) => `<button class="seg ${f === a.fan_mode ? "active" : ""}"
           data-action="fan" data-value="${escapeHtml(f)}" ${isOn ? "" : "disabled"}>
-          ${escapeHtml(this._t("fans")[f] ?? f)}</button>`,
-      )
-      .join("");
+          ${escapeHtml(fanLabel(f))}</button>`,
+      moreButton: (cur, open, disabled) => `<button class="seg ${cur ? "active" : open ? "open" : ""}"
+          data-action="more" data-value="fan" ${disabled ? "disabled" : ""}>
+          ${escapeHtml(cur ? fanLabel(cur) : this._t("more"))} ${open ? "▴" : "▾"}</button>`,
+    });
 
     const swingV = a.swing_mode === "on";
     const swingH = a.swing_horizontal_mode === "on";
@@ -336,11 +379,11 @@ class TornadoAcCard extends HTMLElement {
           </div>
         </div>
 
-        <div class="segments" style="--count:${modes.length}">${modeButtons}</div>
+        ${modeGroup}
 
         <div class="section">
           <div class="section-title">${this._t("fan")}</div>
-          ${fans ? `<div class="segments" style="--count:${(a.fan_modes ?? []).length}">${fans}</div>` : ""}
+          ${fanGroup}
           ${this._swingRow(isOn, swingV, swingH, hasSwingH)}
         </div>
 
@@ -362,6 +405,29 @@ class TornadoAcCard extends HTMLElement {
     return `<div class="segments" style="--count:${buttons.length}">${buttons.join("")}</div>`;
   }
 
+  /*
+   * Segmented row of the primary options plus a "More" segment that expands
+   * a second row with the rest. When the current value is one of the hidden
+   * ones, the "More" segment shows it as active.
+   */
+  _pickerGroup({ kind, all, primary, current, disabled, button, moreButton }) {
+    if (!all.length) return "";
+    const shown = primary.filter((v) => all.includes(v));
+    const extras = all.filter((v) => !shown.includes(v));
+    const open = Boolean(this._expanded[kind]) && extras.length > 0;
+    const segments = shown.map((v) => button(v));
+    if (extras.length) {
+      segments.push(moreButton(extras.includes(current) ? current : null, open, disabled));
+    }
+    let html = `<div class="segments" style="--count:${segments.length}">${segments.join("")}</div>`;
+    if (open) {
+      html += `<div class="segments extra" style="--count:${extras.length}">${extras
+        .map((v) => button(v))
+        .join("")}</div>`;
+    }
+    return html;
+  }
+
   _optionsSection(isOn) {
     const buttons = [];
     for (const [configKey, label, icon] of [
@@ -376,10 +442,40 @@ class TornadoAcCard extends HTMLElement {
           <ha-icon icon="${icon}"></ha-icon><span>${this._t(label)}</span></button>`);
       }
     }
+
+    const cooldownId = this._related("cooldown_entity");
+    const cooldown = cooldownId && this._hass.states[cooldownId];
+    const cooldownOn = cooldown?.state === "on";
+    const open = Boolean(this._expanded.options);
+    if (cooldown) {
+      buttons.push(`<button class="seg inline ${cooldownOn ? "active" : open ? "open" : ""}"
+        data-action="more" data-value="options">
+        <ha-icon icon="${cooldownOn ? "mdi:snowflake-alert" : "mdi:dots-horizontal"}"></ha-icon>
+        <span>${cooldownOn ? this._t("cooldown") : this._t("more")} ${open ? "▴" : "▾"}</span></button>`);
+    }
     if (!buttons.length) return "";
+
+    let extra = "";
+    if (cooldown && open) {
+      const ca = cooldown.attributes;
+      const from = this._t("fans")[FAN_BY_VALUE[ca.starting_fan_mode]] ?? ca.starting_fan_mode;
+      const to = this._t("fans")[FAN_BY_VALUE[ca.target_fan_mode]] ?? ca.target_fan_mode;
+      let info = this._t("cooldownInfo", { from, to, min: ca.cooldown_duration ?? "" });
+      if (cooldownOn && ca.remaining_seconds !== undefined) {
+        info = this._t("cooldownLeft", { left: this._formatLeft(ca.remaining_seconds * 1000) });
+      }
+      extra = `<div class="segments extra" style="--count:1">
+          <button class="seg inline wide ${cooldownOn ? "active" : ""}" data-action="toggle"
+            data-value="${escapeHtml(cooldownId)}" ${cooldown.state === "unavailable" ? "disabled" : ""}>
+            <ha-icon icon="mdi:snowflake-alert"></ha-icon><span>${this._t("cooldown")}</span>
+            <span class="hint">${escapeHtml(info)}</span></button>
+        </div>`;
+    }
+
     return `<div class="section">
         <div class="section-title">${this._t("options")}</div>
         <div class="segments" style="--count:${buttons.length}">${buttons.join("")}</div>
+        ${extra}
       </div>`;
   }
 
@@ -447,10 +543,16 @@ class TornadoAcCard extends HTMLElement {
         this._call("climate", isOn ? "turn_off" : "turn_on", { entity_id });
         break;
       }
+      case "more":
+        this._expanded[value] = !this._expanded[value];
+        this._render();
+        break;
       case "mode":
+        this._expanded.mode = false;
         this._call("climate", "set_hvac_mode", { entity_id, hvac_mode: value });
         break;
       case "fan":
+        this._expanded.fan = false;
         this._call("climate", "set_fan_mode", { entity_id, fan_mode: value });
         break;
       case "swing_v":
@@ -550,6 +652,10 @@ class TornadoAcCard extends HTMLElement {
       .seg.mode { padding: 10px 2px 8px; }
       .seg.inline { flex-direction: row; justify-content: center; gap: 6px; padding: 8px 6px; }
       .seg.inline ha-icon { --mdc-icon-size: 18px; }
+      .seg.open { background: var(--secondary-background-color, #eee); }
+      .segments.extra { margin-top: -2px; }
+      .seg.wide { justify-content: flex-start; padding: 10px 12px; }
+      .seg .hint { margin-inline-start: auto; color: inherit; opacity: .75; font-size: 0.95em; }
       .seg span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
       .seg ha-icon { --mdc-icon-size: 22px; }
       .seg.active { background: var(--chip-color); color: #fff; }

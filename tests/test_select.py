@@ -144,7 +144,7 @@ class TestTornadoCoolDownTargetFanSelect:
         assert cooldown_target_fan_select.unique_id == "test_device_id_cooldown_target_fan"
         assert cooldown_target_fan_select.name == "Tornado AC Test AC CoolDown Target Fan"
         assert cooldown_target_fan_select.entity_category == EntityCategory.CONFIG
-        assert cooldown_target_fan_select.current_option == "silent"  # Default
+        assert cooldown_target_fan_select.current_option == "low"  # Default
 
     async def test_select_option_changes_icon(
         self, cooldown_target_fan_select: TornadoCoolDownTargetFanSelect

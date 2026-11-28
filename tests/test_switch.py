@@ -85,8 +85,8 @@ class TestTornadoCoolDownSwitch:
         target_fan = cooldown_switch._get_target_fan_mode_from_select()
         duration = cooldown_switch._get_cooldown_duration_from_select()
         
-        assert starting_fan == 4  # Default to turbo
-        assert target_fan == 5    # Default to silent
+        assert starting_fan == 3  # Default to high
+        assert target_fan == 1    # Default to low
         assert duration == 5      # Default to 5 minutes
 
     @patch("custom_components.tornado.switch.async_track_point_in_time")

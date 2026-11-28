@@ -49,7 +49,7 @@ The new CoolDown feature provides instant cooling relief:
 - **One-button activation** - Even if AC is off, starts cooling immediately
 - **Maximum cooling power** - Uses Turbo fan speed in Cool mode
 - **Configurable duration** - 1-30 minutes (default: 5 minutes)
-- **Smart transition** - Automatically switches to your preferred fan mode (default: Silent)
+- **Smart transition** - Automatically switches to your preferred fan mode (default: High → Low)
 - **Safety mechanisms** - Cancels if AC is turned off or settings changed manually
 
 See [COOLDOWN_USAGE.md](COOLDOWN_USAGE.md) for detailed usage instructions.

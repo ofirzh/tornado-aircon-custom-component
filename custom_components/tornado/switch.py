@@ -584,15 +584,15 @@ class TornadoCoolDownSwitch(CoordinatorEntity, SwitchEntity):
         """Get starting fan mode from select entity."""
         starting_fan_select = self._get_starting_fan_select()
         if starting_fan_select and hasattr(starting_fan_select, 'current_option'):
-            return FAN_MODE_MAP_REVERSE.get(starting_fan_select.current_option, 4)  # Default to turbo
-        return 4  # Default to turbo if select not found
+            return FAN_MODE_MAP_REVERSE.get(starting_fan_select.current_option, 3)  # Default to high
+        return 3  # Default to high if select not found
 
     def _get_target_fan_mode_from_select(self) -> int:
         """Get target fan mode from select entity."""
         target_fan_select = self._get_target_fan_select()
         if target_fan_select and hasattr(target_fan_select, 'current_option'):
-            return FAN_MODE_MAP_REVERSE.get(target_fan_select.current_option, 5)  # Default to silent
-        return 5  # Default to silent if select not found
+            return FAN_MODE_MAP_REVERSE.get(target_fan_select.current_option, 1)  # Default to low
+        return 1  # Default to low if select not found
 
     def _get_cooldown_duration_from_select(self) -> int:
         """Get cooldown duration from select entity."""

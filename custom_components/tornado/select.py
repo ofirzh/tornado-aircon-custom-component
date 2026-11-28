@@ -170,7 +170,7 @@ class TornadoCoolDownStartingFanSelect(CoordinatorEntity, SelectEntity):
     @property
     def icon(self) -> str:
         """Return the icon for the entity."""
-        fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(self._attr_current_option, 4)
+        fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(self._attr_current_option, 3)
         icons = {
             0: "mdi:fan-auto",
             1: "mdi:fan-speed-1", 
@@ -195,7 +195,7 @@ class TornadoCoolDownStartingFanSelect(CoordinatorEntity, SelectEntity):
             return
 
         try:
-            fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(option, 4)
+            fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(option, 3)
             _LOGGER.info(
                 "Setting cooldown starting fan mode for device %s to %s (%d)",
                 self._device_id, option, fan_mode_value
@@ -256,7 +256,7 @@ class TornadoCoolDownTargetFanSelect(CoordinatorEntity, SelectEntity):
 
         self._attr_name = f"Tornado AC {device.get('friendlyName')} CoolDown Target Fan"
         self._attr_options = FAN_MODE_OPTIONS
-        self._attr_current_option = "silent"  # Default target fan mode
+        self._attr_current_option = "low"  # Default target fan mode
 
         _LOGGER.info("CoolDown target fan select initialized for device %s", self._device_id)
 
@@ -284,7 +284,7 @@ class TornadoCoolDownTargetFanSelect(CoordinatorEntity, SelectEntity):
     @property
     def icon(self) -> str:
         """Return the icon for the entity."""
-        fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(self._attr_current_option, 5)
+        fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(self._attr_current_option, 1)
         icons = {
             0: "mdi:fan-auto",
             1: "mdi:fan-speed-1", 
@@ -309,7 +309,7 @@ class TornadoCoolDownTargetFanSelect(CoordinatorEntity, SelectEntity):
             return
 
         try:
-            fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(option, 5)
+            fan_mode_value = FAN_MODE_NAME_TO_VALUE.get(option, 1)
             _LOGGER.info(
                 "Setting cooldown target fan mode for device %s to %s (%d)",
                 self._device_id, option, fan_mode_value
