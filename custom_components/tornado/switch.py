@@ -25,7 +25,7 @@ from .utils import find_entity_by_unique_id
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
-    from . import AuxCloudDataUpdateCoordinator
+    from .coordinator import AuxCloudCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ async def async_setup_entry(
         return
 
     try:
-        devices = await coordinator.api.get_devices()
+        devices = list((coordinator.data or {}).values())
         entities = []
 
         for device in devices:
@@ -97,7 +97,7 @@ class TornadoSleepModeSwitch(CoordinatorEntity, SwitchEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the sleep mode switch."""
@@ -169,8 +169,8 @@ class TornadoSleepModeSwitch(CoordinatorEntity, SwitchEntity):
         """Turn on sleep mode."""
         try:
             _LOGGER.info("Turning on sleep mode for device %s", self._device_id)
-            await self.coordinator.api.set_device_params(
-                self._device, {"ac_slp": 1}
+            await self.coordinator.async_set_device_params(
+                self._device_id, {"ac_slp": 1}
             )
         except Exception:
             _LOGGER.exception(
@@ -182,8 +182,8 @@ class TornadoSleepModeSwitch(CoordinatorEntity, SwitchEntity):
         """Turn off sleep mode."""
         try:
             _LOGGER.info("Turning off sleep mode for device %s", self._device_id)
-            await self.coordinator.api.set_device_params(
-                self._device, {"ac_slp": 0}
+            await self.coordinator.async_set_device_params(
+                self._device_id, {"ac_slp": 0}
             )
         except Exception:
             _LOGGER.exception(
@@ -197,7 +197,7 @@ class TornadoEcoModeSwitch(CoordinatorEntity, SwitchEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the eco mode switch."""
@@ -269,8 +269,8 @@ class TornadoEcoModeSwitch(CoordinatorEntity, SwitchEntity):
         """Turn on eco mode."""
         try:
             _LOGGER.info("Turning on eco mode for device %s", self._device_id)
-            await self.coordinator.api.set_device_params(
-                self._device, {"ecomode": 1}
+            await self.coordinator.async_set_device_params(
+                self._device_id, {"ecomode": 1}
             )
         except Exception:
             _LOGGER.exception(
@@ -282,8 +282,8 @@ class TornadoEcoModeSwitch(CoordinatorEntity, SwitchEntity):
         """Turn off eco mode."""
         try:
             _LOGGER.info("Turning off eco mode for device %s", self._device_id)
-            await self.coordinator.api.set_device_params(
-                self._device, {"ecomode": 0}
+            await self.coordinator.async_set_device_params(
+                self._device_id, {"ecomode": 0}
             )
         except Exception:
             _LOGGER.exception(
@@ -297,7 +297,7 @@ class TornadoCoolDownSwitch(CoordinatorEntity, SwitchEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the cooldown switch."""
@@ -477,7 +477,9 @@ class TornadoCoolDownSwitch(CoordinatorEntity, SwitchEntity):
                 "ac_mark": starting_fan_mode, # Configurable starting fan mode
             }
             
-            await self.coordinator.api.set_device_params(self._device, cooldown_params)
+            await self.coordinator.async_set_device_params(
+                self._device_id, cooldown_params
+            )
             
             # Step 2: Set up cooldown timer
             self._cooldown_active = True
@@ -555,11 +557,16 @@ class TornadoCoolDownSwitch(CoordinatorEntity, SwitchEntity):
             completion_params = {
                 "ac_mark": target_fan_mode,  # Switch to target fan mode
             }
-            
-            await self.coordinator.api.set_device_params(self._device, completion_params)
-            
-            # Mark cooldown as complete
+
+            # Mark cooldown inactive first: the coordinator publishes the new fan
+            # mode optimistically, and the safety check must not treat our own
+            # transition as a manual change.
             self._cooldown_active = False
+            await self.coordinator.async_set_device_params(
+                self._device_id, completion_params
+            )
+
+            # Mark cooldown as complete
             self._attr_is_on = False
             self._cooldown_start_time = None
             # Clear the stored original starting fan mode
@@ -618,7 +625,7 @@ class TornadoOffTimerControlSwitch(CoordinatorEntity, SwitchEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the off timer control switch."""
@@ -738,7 +745,9 @@ class TornadoOffTimerControlSwitch(CoordinatorEntity, SwitchEntity):
             # If device is off, turn it on first using coordinator API
             if not device_is_on:
                 _LOGGER.info("Device is off, turning on before starting off timer")
-                await self.coordinator.api.set_device_params(self._device, {"pwr": 1})
+                await self.coordinator.async_set_device_params(
+                    self._device_id, {"pwr": 1}
+                )
                 # Wait a bit for the state to update
                 await asyncio.sleep(1)
 
@@ -793,7 +802,9 @@ class TornadoOffTimerControlSwitch(CoordinatorEntity, SwitchEntity):
         
         # Turn off the device using coordinator API
         try:
-            await self.coordinator.api.set_device_params(self._device, {"pwr": 0})
+            await self.coordinator.async_set_device_params(
+                self._device_id, {"pwr": 0}
+            )
         except Exception as e:
             _LOGGER.error("Error turning off device after off timer completion: %s", e)
         

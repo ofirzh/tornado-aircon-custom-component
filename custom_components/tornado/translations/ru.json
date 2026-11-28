@@ -9,6 +9,13 @@
           "password": "Пароль",
           "region": "Регион"
         }
+      },
+      "reauth_confirm": {
+        "title": "Повторный вход Tornado",
+        "description": "Пароль AUX Cloud для {email} больше не действует. Введите текущий пароль.",
+        "data": {
+          "password": "Пароль"
+        }
       }
     },
     "error": {
@@ -17,7 +24,8 @@
       "unknown": "Произошла неожиданная ошибка"
     },
     "abort": {
-      "already_configured": "Устройство уже настроено"
+      "already_configured": "Устройство уже настроено",
+      "reauth_successful": "Повторный вход выполнен"
     }
   },
   "entity": {

@@ -24,7 +24,7 @@ from .utils import find_entity_by_unique_id
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
-    from . import AuxCloudDataUpdateCoordinator
+    from .coordinator import AuxCloudCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ async def async_setup_entry(
     _LOGGER.info("Setting up select entities with coordinator from __init__.py")
 
     try:
-        devices = await coordinator.api.get_devices()
+        devices = list((coordinator.data or {}).values())
         entities = []
 
         for device in devices:
@@ -113,7 +113,7 @@ class TornadoCoolDownStartingFanSelect(CoordinatorEntity, SelectEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the cooldown starting fan select."""
@@ -227,7 +227,7 @@ class TornadoCoolDownTargetFanSelect(CoordinatorEntity, SelectEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the cooldown target fan select."""
@@ -341,7 +341,7 @@ class TornadoOffTimerDurationSelect(CoordinatorEntity, SelectEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the off timer duration select."""
@@ -423,7 +423,7 @@ class TornadoCoolDownDurationSelect(CoordinatorEntity, SelectEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the cooldown duration select."""

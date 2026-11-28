@@ -32,7 +32,7 @@ def mock_coordinator() -> MagicMock:
     """Create a mock coordinator."""
     coordinator = MagicMock()
     coordinator.data = {MOCK_DEVICE["endpointId"]: MOCK_DEVICE}
-    coordinator.api = AsyncMock()
+    coordinator.async_set_device_params = AsyncMock()
     return coordinator
 
 

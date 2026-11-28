@@ -46,7 +46,7 @@ def mock_coordinator() -> MagicMock:
     """Create a mock coordinator."""
     coordinator = MagicMock()
     coordinator.data = {MOCK_DEVICE["endpointId"]: MOCK_DEVICE}
-    coordinator.api = AsyncMock()
+    coordinator.async_set_device_params = AsyncMock()
     return coordinator
 
 
@@ -146,8 +146,8 @@ class TestTornadoOffTimerControlSwitch:
         await off_timer_switch._timer_completed()
         
         # Should turn off the device
-        mock_coordinator.api.set_device_params.assert_called_once_with(
-            MOCK_DEVICE, {"pwr": 0}
+        mock_coordinator.async_set_device_params.assert_called_once_with(
+            MOCK_DEVICE["endpointId"], {"pwr": 0}
         )
         
         # Should reset timer state
@@ -169,8 +169,8 @@ class TestTornadoOffTimerControlSwitch:
             await off_timer_switch.async_turn_on()
             
             # Should turn on device first
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE_OFF, {"pwr": 1}
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE_OFF["endpointId"], {"pwr": 1}
             )
             
             # Should start timer
@@ -186,7 +186,7 @@ class TestTornadoOffTimerControlSwitch:
             await off_timer_switch.async_turn_on()
             
             # Should not turn on device (already on)
-            mock_coordinator.api.set_device_params.assert_not_called()
+            mock_coordinator.async_set_device_params.assert_not_called()
             
             # Should start timer
             mock_start_timer.assert_called_once_with(60)
@@ -313,8 +313,8 @@ class TestTornadoCoolDownSwitch:
 
             # Should set cooldown parameters (power on, cool mode, starting fan mode)
             expected_params = {"pwr": 1, "ac_mode": 0, "ac_mark": 4}
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE, expected_params
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE["endpointId"], expected_params
             )
             assert cooldown_switch._cooldown_active is True
             
@@ -337,8 +337,8 @@ class TestTornadoCoolDownSwitch:
             
             # Should set cooldown parameters (power on, cool mode, starting fan mode)
             expected_params = {"pwr": 1, "ac_mode": 0, "ac_mark": 4}
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE_OFF, expected_params
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE_OFF["endpointId"], expected_params
             )
             
             assert cooldown_switch._cooldown_active is True
@@ -370,8 +370,8 @@ class TestTornadoCoolDownSwitch:
             await cooldown_switch._complete_cooldown(dt_util.utcnow())
             
             # Should set target fan mode (silent)
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE, {"ac_mark": 5}
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE["endpointId"], {"ac_mark": 5}
             )
             
             assert cooldown_switch._cooldown_active is False

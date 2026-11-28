@@ -9,6 +9,13 @@
           "password": "סיסמה",
           "region": "אזור"
         }
+      },
+      "reauth_confirm": {
+        "title": "התחברות מחדש ל-Tornado",
+        "description": "הסיסמה של AUX Cloud עבור {email} אינה תקפה יותר. הזן את הסיסמה הנוכחית.",
+        "data": {
+          "password": "סיסמה"
+        }
       }
     },
     "error": {
@@ -17,7 +24,8 @@
       "unknown": "אירעה שגיאה לא צפויה"
     },
     "abort": {
-      "already_configured": "המכשיר כבר מוגדר"
+      "already_configured": "המכשיר כבר מוגדר",
+      "reauth_successful": "ההתחברות מחדש הצליחה"
     }
   },
   "entity": {

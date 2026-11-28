@@ -9,6 +9,13 @@
           "password": "Password",
           "region": "Region"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Tornado",
+        "description": "The AUX Cloud password for {email} is no longer valid. Enter the current password.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -17,7 +24,8 @@
       "unknown": "Unexpected error occurred"
     },
     "abort": {
-      "already_configured": "Device is already configured"
+      "already_configured": "Device is already configured",
+      "reauth_successful": "Re-authentication was successful"
     }
   },
   "entity": {
@@ -175,7 +183,7 @@
           "description": "Fan mode to switch to after CoolDown completes"
         },
         "starting_fan_mode": {
-          "name": "Starting Fan Mode", 
+          "name": "Starting Fan Mode",
           "description": "Fan mode to use during the CoolDown period"
         }
       }

@@ -85,6 +85,16 @@ Once configured, you will see new entities in Home Assistant for each Tornado Ai
 
 All entities can be used in automations, scripts, and dashboards for complete smart home integration.
 
+## How it talks to the cloud
+
+The integration uses the AUX Cloud (BroadLink DNA) client vendored from
+[maeek/ha-aux-cloud](https://github.com/maeek/ha-aux-cloud) (`custom_components/tornado/aux_cloud/`):
+
+- **Push first**: state changes arrive over the cloud relay websocket and update entities immediately.
+- **Commands** go over the websocket (HTTP fallback), are shown in the UI right away, and are rolled back if the cloud rejects them.
+- **HTTP scan** runs every 30 minutes to pick up added/removed devices and correct drift; while the websocket is down it runs every 5 minutes.
+- **Errors**: rejected credentials open a re-authentication prompt; an unreachable cloud is retried; AUX Cloud outages (HTTP 5xx) show a notification.
+
 ## Troubleshooting
 
 If you encounter any issues, please check the Home Assistant logs for error messages. You can also open an issue on the [GitHub repository](https://github.com/romfreiman/tornado-aircon-custom-component/issues).
@@ -105,7 +115,7 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 ## Acknowledgements
 
-Special shoutout to [@maeek](https://github.com/maeek) for their great work on [ha-aux-cloud](https://github.com/maeek/ha-aux-cloud) as a baseline for this Home Assistant component.
+Special shoutout to [@maeek](https://github.com/maeek) for their great work on [ha-aux-cloud](https://github.com/maeek/ha-aux-cloud) as a baseline for this Home Assistant component. The cloud client in `custom_components/tornado/aux_cloud/` is vendored from ha-aux-cloud v2.0.1 under the MIT License (see [its LICENSE](custom_components/tornado/aux_cloud/LICENSE)).
 Also, thanks to [@thewh1teagle](https://github.com/thewh1teagle) for their excellent work on [tornado-control](https://github.com/thewh1teagle/tornado-control) which inspired this component.
 
 ## TODO

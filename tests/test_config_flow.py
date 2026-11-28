@@ -1,186 +1,156 @@
-"""Test module for the Tornado integration config flow."""
+"""Tests for the Tornado integration config and options flows."""
 
-import pathlib
-from unittest.mock import AsyncMock, patch
+from collections.abc import Generator
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.tornado.config_flow import (
-    TornadoConfigFlow,
-    TornadoOptionsFlow,
-)
+from custom_components.tornado.aux_cloud import AuxAuthError, AuxNetworkError
 from custom_components.tornado.const import (
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_REGION,
+    DOMAIN,
 )
 
-
-class MockConfigEntry:
-    """Mock config entry for testing."""
-
-    def __init__(self, data: dict) -> None:
-        """
-        Initialize mock config entry.
-
-        Args:
-            data: Configuration data dictionary
-
-        """
-        self.entry_id = "test"
-        self.data = data
-        self.options = {}
-        self.title = data.get(CONF_EMAIL, "unknown")
-
-    @property
-    def config_entry_id(self) -> str:
-        """
-        Get the config entry ID.
-
-        Returns:
-            str: The entry ID
-
-        """
-        return self.entry_id
+USER_INPUT = {
+    CONF_EMAIL: "test@example.com",
+    CONF_PASSWORD: "secret",
+    CONF_REGION: "eu",
+}
 
 
 @pytest.fixture
-async def hass(tmp_path: pathlib.Path) -> HomeAssistant:
-    """Fixture to provide a test instance of Home Assistant."""
-    hass = HomeAssistant(config_dir=str(tmp_path))
-    # Start Home Assistant
-    await hass.async_start()
-    yield hass
-    # Stop Home Assistant
-    await hass.async_stop()
+def mock_client() -> Generator[MagicMock]:
+    """Patch the AUX Cloud client used for credential validation."""
+    client = MagicMock()
+    client.login = AsyncMock()
+    client.close = AsyncMock()
+    with patch(
+        "custom_components.tornado.config_flow.DnaClient", return_value=client
+    ) as factory:
+        client.factory = factory
+        yield client
 
 
-# Fixture for valid user input for the config flow
-@pytest.fixture
-def valid_user_input() -> dict:
-    """
-    Provide valid user input for testing.
-
-    Returns:
-        dict: Valid configuration data
-
-    """
-    return {
-        CONF_EMAIL: "test@example.com",
-        CONF_PASSWORD: "secret",
-        CONF_REGION: "eu",
-    }
+@pytest.fixture(autouse=True)
+def mock_setup_entry() -> Generator[AsyncMock]:
+    """Do not set up the integration after a flow creates an entry."""
+    with patch(
+        "custom_components.tornado.async_setup_entry", return_value=True
+    ) as setup:
+        yield setup
 
 
-# Test the async_step_user when login is successful
-@pytest.mark.asyncio
-async def test_async_step_user_success(
-    hass: HomeAssistant, valid_user_input: dict
-) -> None:
-    """Test successful user flow."""
-    flow = TornadoConfigFlow()
-    flow.hass = hass
-
-    # First call without user input to get the form
-    result = await flow.async_step_user()
-    assert result["type"] == "form"
+async def _start_user_flow(hass: HomeAssistant) -> dict:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
-
-    # Mock the unique ID configuration and API
-    with (
-        patch("custom_components.tornado.config_flow.AuxCloudAPI") as mock_aux,
-        patch(
-            "homeassistant.config_entries.ConfigFlow.async_set_unique_id"
-        ) as mock_set_unique_id,
-    ):
-        instance = AsyncMock()
-        instance.login.return_value = None  # simulate successful login
-        mock_aux.return_value = instance
-        mock_set_unique_id.return_value = None
-
-        # Now call with user input
-        result = await flow.async_step_user(user_input=valid_user_input)
-
-    assert result["type"] == "create_entry"
-    assert result["title"] == valid_user_input[CONF_EMAIL]
-    assert result["data"] == valid_user_input
+    return result
 
 
-# Test the async_step_user when login fails
-@pytest.mark.asyncio
-async def test_async_step_user_cannot_connect(
-    hass: HomeAssistant, valid_user_input: dict
+async def test_user_flow_success(hass: HomeAssistant, mock_client: MagicMock) -> None:
+    """Valid credentials create an entry keyed by email."""
+    result = await _start_user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == USER_INPUT[CONF_EMAIL]
+    assert result["data"] == USER_INPUT
+    assert result["result"].unique_id == USER_INPUT[CONF_EMAIL]
+    mock_client.factory.assert_called_once()
+    assert mock_client.factory.call_args.kwargs["region"] == "eu"
+    credentials = mock_client.login.call_args.args[0]
+    assert credentials.username == USER_INPUT[CONF_EMAIL]
+    mock_client.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (AuxAuthError("bad password"), "invalid_auth"),
+        (AuxNetworkError("offline"), "cannot_connect"),
+        (RuntimeError("boom"), "unknown"),
+    ],
+)
+async def test_user_flow_errors(
+    hass: HomeAssistant,
+    mock_client: MagicMock,
+    error: Exception,
+    expected: str,
 ) -> None:
-    """Test user flow when connection fails."""
-    flow = TornadoConfigFlow()
-    flow.hass = hass
+    """Login failures are mapped to form errors and the client is closed."""
+    mock_client.login.side_effect = error
+    result = await _start_user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
 
-    with patch("custom_components.tornado.config_flow.AuxCloudAPI") as mock_aux:
-        instance = AsyncMock()
-        instance.login.side_effect = Exception("login failed")
-        mock_aux.return_value = instance
-
-        result = await flow.async_step_user(user_input=valid_user_input)
-
-    assert result["type"] == "form"
-    assert "base" in result["errors"]
-    assert result["errors"]["base"] == "cannot_connect"
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": expected}
+    mock_client.close.assert_awaited_once()
 
 
-# Test the options flow when login is successful
-@pytest.mark.asyncio
-async def test_options_flow_success(
-    hass: HomeAssistant, valid_user_input: dict
+async def test_user_flow_already_configured(
+    hass: HomeAssistant, mock_client: MagicMock
 ) -> None:
-    """Test successful options flow."""
-    config_entry = MockConfigEntry(valid_user_input)
-    options_flow = TornadoOptionsFlow(config_entry)
-    options_flow.hass = hass
+    """A second entry for the same account aborts without logging in."""
+    MockConfigEntry(
+        domain=DOMAIN, data=USER_INPUT, unique_id=USER_INPUT[CONF_EMAIL]
+    ).add_to_hass(hass)
 
-    # New options with the same region (or could change to any valid option)
-    user_input = {CONF_REGION: "eu"}
+    result = await _start_user_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], USER_INPUT
+    )
 
-    with patch("custom_components.tornado.config_flow.AuxCloudAPI") as mock_aux:
-        instance = AsyncMock()
-        instance.login.return_value = None  # simulate successful login
-        mock_aux.return_value = instance
-
-        result = await options_flow.async_step_init(user_input=user_input)
-
-    assert result["type"] == "create_entry"
-    assert result["data"] == user_input
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    mock_client.login.assert_not_called()
 
 
-# Test the options flow when login fails
-@pytest.mark.asyncio
+async def test_options_flow(hass: HomeAssistant, mock_client: MagicMock) -> None:
+    """The options flow validates the account against the chosen region."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=USER_INPUT, unique_id=USER_INPUT[CONF_EMAIL]
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_REGION: "usa"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_REGION: "usa"}
+    assert mock_client.factory.call_args.kwargs["region"] == "usa"
+
+
 async def test_options_flow_cannot_connect(
-    hass: HomeAssistant, valid_user_input: dict
+    hass: HomeAssistant, mock_client: MagicMock
 ) -> None:
-    """Test failed options flow."""
-    config_entry = MockConfigEntry(valid_user_input)
-    options_flow = TornadoOptionsFlow(config_entry)
-    options_flow.hass = hass
+    """A failed login keeps the options form open with an error."""
+    mock_client.login.side_effect = AuxNetworkError("offline")
+    entry = MockConfigEntry(
+        domain=DOMAIN, data=USER_INPUT, unique_id=USER_INPUT[CONF_EMAIL]
+    )
+    entry.add_to_hass(hass)
 
-    user_input = {CONF_REGION: "eu"}  # valid region, but login will fail
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_REGION: "usa"}
+    )
 
-    with patch("custom_components.tornado.config_flow.AuxCloudAPI") as mock_aux:
-        instance = AsyncMock()
-        instance.login.side_effect = Exception("login failed")
-        mock_aux.return_value = instance
-
-        result = await options_flow.async_step_init(user_input=user_input)
-
-    assert result["type"] == "form"
-    assert "base" in result["errors"]
-    assert result["errors"]["base"] == "cannot_connect"
-
-
-# Test that the static method returns an instance of the options flow.
-def test_async_get_options_flow(valid_user_input: dict) -> None:
-    """Test that the options flow is created correctly."""
-    config_entry = MockConfigEntry(valid_user_input)
-    options_flow = TornadoConfigFlow.async_get_options_flow(config_entry)
-    from custom_components.tornado.config_flow import TornadoOptionsFlow
-
-    assert isinstance(options_flow, TornadoOptionsFlow)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}

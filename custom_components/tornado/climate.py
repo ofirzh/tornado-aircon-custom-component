@@ -17,14 +17,14 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .aux_cloud import AuxCloudAPI
-from . import AuxCloudDataUpdateCoordinator
+from .aux_cloud.devices import encode_ac_temperature_command
 from .const import DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
+
+    from .coordinator import AuxCloudCoordinator
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,7 +89,7 @@ async def async_setup_entry(
     _LOGGER.info("Climate platform using coordinator from __init__.py")
 
     try:
-        devices = await coordinator.api.get_devices()
+        devices = list((coordinator.data or {}).values())
         entities = []
 
         for device in devices:
@@ -115,10 +115,13 @@ async def async_setup_entry(
 class TornadoClimateEntity(ClimateEntity):
     """Representation of a Tornado AC Climate device."""
 
+    # State arrives from the coordinator (relay push + slow scan); never poll.
+    _attr_should_poll = False
+
     def __init__(
         self,
         hass: HomeAssistant,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
         *_: Any,  # Using *_ to ignore additional arguments like config_entry
     ) -> None:
@@ -126,7 +129,6 @@ class TornadoClimateEntity(ClimateEntity):
         super().__init__()
         self.hass = hass
         self._coordinator = coordinator
-        self._client = coordinator.api
         self._device_id = device["endpointId"]
         self._attr_unique_id = f"{device['endpointId']}_climate"
         self._attr_device_info = {
@@ -170,8 +172,6 @@ class TornadoClimateEntity(ClimateEntity):
             translation_key=DOMAIN,
         )
 
-        # Add coordinator listener
-        coordinator.async_add_listener(self._handle_coordinator_update)
         _LOGGER.info("Entity initialized for device %s", self._device_id)
 
     @property
@@ -199,6 +199,9 @@ class TornadoClimateEntity(ClimateEntity):
     async def async_added_to_hass(self) -> None:
         """When entity is added to hass."""
         await super().async_added_to_hass()
+        self.async_on_remove(
+            self._coordinator.async_add_listener(self._handle_coordinator_update)
+        )
         self._handle_coordinator_update()
 
     @callback
@@ -264,14 +267,10 @@ class TornadoClimateEntity(ClimateEntity):
 
         self.async_write_ha_state()
 
-    async def async_update(self) -> None:
-        """Update the entity."""
-        await self._coordinator.async_request_refresh()
-
     async def _set_device_params(self, params: dict) -> None:
         """Set device parameters and handle any errors."""
         try:
-            await self._client.set_device_params(self._device, params)
+            await self._coordinator.async_set_device_params(self._device_id, params)
         except Exception:
             _LOGGER.exception(
                 "Error setting parameters for %s",
@@ -291,7 +290,9 @@ class TornadoClimateEntity(ClimateEntity):
         _LOGGER.info(
             "Setting temperature to %s for %s", temp, self._device.get("endpointId")
         )
-        await self._set_device_params({"temp": int(temp * 10)})
+        await self._set_device_params(
+            encode_ac_temperature_command(self._device, float(temp))
+        )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Set new target hvac mode."""
@@ -303,7 +304,7 @@ class TornadoClimateEntity(ClimateEntity):
         params = (
             {"pwr": 0}
             if hvac_mode == HVACMode.OFF
-            else {"pwr": 1, "ac_mode": HVAC_MODE_MAP_REVERSE.get(hvac_mode, "auto")}
+            else {"pwr": 1, "ac_mode": HVAC_MODE_MAP_REVERSE.get(hvac_mode, 4)}
         )
         await self._set_device_params(params)
 
@@ -339,34 +340,10 @@ class TornadoClimateEntity(ClimateEntity):
     async def async_turn_on(self) -> None:
         """Turn the device on."""
         _LOGGER.info("Turning on %s", self._device.get("endpointId", "Unknown"))
-        try:
-            await self._client.set_device_params(self._device, {"pwr": 1})
-        except Exception:
-            _LOGGER.exception(
-                "Error turning on %s", self._device.get("endpointId", "Unknown")
-            )
+        await self._set_device_params({"pwr": 1})
 
     async def async_turn_off(self) -> None:
         """Turn the device off."""
         _LOGGER.info("Turning off %s", self._device.get("endpointId", "Unknown"))
-        try:
-            await self._client.set_device_params(self._device, {"pwr": 0})
-        except Exception:
-            _LOGGER.exception(
-                "Error turning off %s", self._device.get("endpointId", "Unknown")
-            )
+        await self._set_device_params({"pwr": 0})
 
-
-async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
-    """Unload Tornado climate platform."""
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    client = entry_data.get("client")
-
-    if client:
-        await client.cleanup()
-        # Cleanup shared resources when the last client is removed
-        if len(hass.data[DOMAIN]) == 1:
-            await AuxCloudAPI.cleanup_shared_resources()
-        _LOGGER.info("Cleaned up AuxCloud client and resources")
-
-    return True

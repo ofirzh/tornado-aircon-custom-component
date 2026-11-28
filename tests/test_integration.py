@@ -37,7 +37,7 @@ def mock_coordinator() -> MagicMock:
     """Create a mock coordinator."""
     coordinator = MagicMock()
     coordinator.data = {MOCK_DEVICE["endpointId"]: MOCK_DEVICE}
-    coordinator.api = AsyncMock()
+    coordinator.async_set_device_params = AsyncMock()
     return coordinator
 
 
@@ -174,8 +174,8 @@ class TestOffTimerIntegration:
             await switch._timer_completed()
             
             # Verify device was turned off
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE, {"pwr": 0}
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE["endpointId"], {"pwr": 0}
             )
             
             # Verify switch state reset
@@ -240,8 +240,8 @@ class TestCoolDownIntegration:
             
             # Verify starting fan mode was set
             expected_params = {"pwr": 1, "ac_mode": 0, "ac_mark": 4}
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE, expected_params
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE["endpointId"], expected_params
             )
             
             # Verify timer was set up
@@ -252,8 +252,8 @@ class TestCoolDownIntegration:
             await switch._complete_cooldown(dt_util.utcnow())
             
             # Verify target fan mode was set
-            mock_coordinator.api.set_device_params.assert_called_with(
-                MOCK_DEVICE, {"ac_mark": 5}
+            mock_coordinator.async_set_device_params.assert_called_with(
+                MOCK_DEVICE["endpointId"], {"ac_mark": 5}
             )
             
             # Verify switch state reset
@@ -284,15 +284,15 @@ class TestCoolDownIntegration:
                  patch("custom_components.tornado.switch.async_track_point_in_time"):
                 
                 # Reset mock
-                mock_coordinator.api.set_device_params.reset_mock()
+                mock_coordinator.async_set_device_params.reset_mock()
                 
                 # Start cooldown
                 await switch.async_turn_on()
                 
                 # Verify starting fan mode was set correctly
                 expected_params = {"pwr": 1, "ac_mode": 0, "ac_mark": start_val}
-                mock_coordinator.api.set_device_params.assert_called_with(
-                    MOCK_DEVICE, expected_params
+                mock_coordinator.async_set_device_params.assert_called_with(
+                    MOCK_DEVICE["endpointId"], expected_params
                 )
             
             # Complete cooldown - patch target fan mode only when it's actually called
@@ -300,8 +300,8 @@ class TestCoolDownIntegration:
                 await switch._complete_cooldown(dt_util.utcnow())
                 
                 # Verify target fan mode was set correctly
-                mock_coordinator.api.set_device_params.assert_called_with(
-                    MOCK_DEVICE, {"ac_mark": target_val}
+                mock_coordinator.async_set_device_params.assert_called_with(
+                    MOCK_DEVICE["endpointId"], {"ac_mark": target_val}
                 )
 
 

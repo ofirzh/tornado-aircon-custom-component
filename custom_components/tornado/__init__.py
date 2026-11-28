@@ -3,158 +3,85 @@
 
 from __future__ import annotations
 
-import base64
-import json
+import asyncio
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-import aiohttp
 from homeassistant.const import Platform
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from datetime import timedelta
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .aux_cloud import AuxCloudAPI
+from .aux_cloud import DnaClient
 from .const import CONF_EMAIL, CONF_PASSWORD, CONF_REGION, DOMAIN
+from .coordinator import AuxCloudCoordinator
 from .utils import find_entity_by_unique_id
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, ServiceCall
 
-PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR, Platform.SWITCH, Platform.SELECT]
+PLATFORMS: list[Platform] = [
+    Platform.CLIMATE,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.SELECT,
+]
 _LOGGER = logging.getLogger(__name__)
-
-
-class AuxCloudDataUpdateCoordinator(DataUpdateCoordinator):
-    """Class to manage fetching AuxCloud data."""
-
-    def __init__(self, hass: HomeAssistant, api: AuxCloudAPI) -> None:
-        """Initialize the coordinator."""
-        self.api = api
-        super().__init__(
-            hass,
-            _LOGGER,
-            name=DOMAIN,
-            update_interval=timedelta(seconds=30),
-        )
-        _LOGGER.info("Adding websocket listener that triggers coordinator update")
-        # Add websocket listener that triggers coordinator update
-        self.api.ws_api.add_websocket_listener(self._handle_websocket_message)
-
-    async def _handle_websocket_message(self, message: dict) -> None:
-        """Handle incoming websocket message and update device state."""
-        _LOGGER.debug("Received websocket message: %s", message)
-        
-        # Check if this is a device push message with state data
-        if (message.get("msgtype") == "push" and 
-            message.get("topic") == "devpush" and 
-            "data" in message and 
-            "endpointId" in message["data"]):
-            
-            try:
-                endpoint_id = message["data"]["endpointId"]
-                
-                # Decode the base64 data to get device parameters
-                if "data" in message["data"]:
-                    encoded_data = message["data"]["data"]
-                    decoded_bytes = base64.b64decode(encoded_data)
-                    decoded_str = decoded_bytes.decode('utf-8')
-                    device_params = json.loads(decoded_str)
-                    
-                    _LOGGER.debug("Decoded device params for %s: %s", endpoint_id, device_params)
-                    
-                    # Update the coordinator's data directly
-                    if self.data and endpoint_id in self.data:
-                        device = self.data[endpoint_id]
-                        
-                        # Update device params with new data
-                        if "params" not in device:
-                            device["params"] = {}
-                        
-                        # Update device parameters directly - websocket uses same param names as integration
-                        for param, value in device_params.items():
-                            device["params"][param] = value
-                        
-                        _LOGGER.debug("Updated device %s params: %s", endpoint_id, device["params"])
-                        
-                        # Trigger entity updates for this specific device
-                        self.async_update_listeners()
-                        return
-                    
-                    _LOGGER.warning("Device %s not found in coordinator data", endpoint_id)
-                    
-            except Exception as ex:
-                _LOGGER.error("Error processing websocket message: %s", ex)
-        
-        # For other message types or if processing fails, fall back to full refresh
-        _LOGGER.debug("Triggering full coordinator refresh")
-        await self.async_request_refresh()
-
-    async def _async_update_data(self):
-        """Fetch data from API endpoint."""
-        try:
-            _LOGGER.debug("Coordinator fetching fresh data from API")
-            devices = await self.api.get_devices()
-            data = {}
-            for device in devices:
-                data[device["endpointId"]] = device
-            _LOGGER.debug("Coordinator updated data for %d devices", len(data))
-            return data
-        except Exception as err:
-            _LOGGER.error("Error communicating with API: %s", err)
-            raise UpdateFailed(f"Error communicating with API: {err}") from err
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up AUX AC from a config entry."""
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN].setdefault(entry.entry_id, {})
+    if not entry.data.get(CONF_EMAIL) or not entry.data.get(CONF_PASSWORD):
+        msg = "Missing required credentials for AUX Cloud"
+        raise ConfigEntryAuthFailed(msg)
 
-    # Create a shared session for the entry
-    session = aiohttp.ClientSession()
-    hass.data[DOMAIN][entry.entry_id]["session"] = session
-
-    client = AuxCloudAPI(
-        email=entry.data[CONF_EMAIL],
-        password=entry.data[CONF_PASSWORD],
-        region=entry.data[CONF_REGION],
-        session=session,
+    client = DnaClient(
+        region=entry.data.get(CONF_REGION, "eu"),
+        session=async_get_clientsession(hass),
     )
+    coordinator = AuxCloudCoordinator(hass, client, config_entry=entry)
 
-    try:
-        await client.login()
-        await client.initialize_websocket()
-        await client.refresh()
-    except Exception:
-        await client.cleanup()
-        await session.close()
-        _LOGGER.exception("Failed to connect to AUX AC")
-        return False
-
-    # Create coordinator HERE in __init__.py so all platforms can access it
-    coordinator = AuxCloudDataUpdateCoordinator(hass, client)
+    # Logs in and runs the first authoritative inventory scan; raises
+    # ConfigEntryNotReady / ConfigEntryAuthFailed so HA retries or re-auths.
     await coordinator.async_config_entry_first_refresh()
 
-    # Store both client and coordinator in entry data
-    hass.data[DOMAIN][entry.entry_id]["client"] = client
-    hass.data[DOMAIN][entry.entry_id]["coordinator"] = coordinator
-    
-    _LOGGER.info("Coordinator created and stored in __init__.py for all platforms")
+    hass.data.setdefault(DOMAIN, {})
+    hass.data[DOMAIN][entry.entry_id] = {
+        "client": client,
+        "coordinator": coordinator,
+    }
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    
-    # Register services
-    def get_timer_entity(entity_id: str):
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except (asyncio.CancelledError, Exception):
+        await coordinator.async_close()
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        raise
+
+    # Start the push relay only after every platform has subscribed.
+    coordinator.start_realtime()
+
+    _async_register_services(hass)
+    return True
+
+
+def _async_register_services(hass: HomeAssistant) -> None:  # noqa: PLR0915
+    """Register the timer and CoolDown services."""
+
+    def get_timer_entity(entity_id: str) -> Any:
         """Get timer entity by entity_id."""
-        entity_registry = hass.helpers.entity_registry.async_get(hass)
+        entity_registry = er.async_get(hass)
         entity_entry = entity_registry.async_get(entity_id)
-        
+
         if entity_entry and entity_entry.platform == DOMAIN:
             # Use shared utility to find entity by unique_id
-            return find_entity_by_unique_id(hass, entity_entry.unique_id, "async_set_timer")
+            return find_entity_by_unique_id(
+                hass, entity_entry.unique_id, "async_set_timer"
+            )
         return None
-    
-    async def handle_set_timer(call):
+
+    async def handle_set_timer(call: ServiceCall) -> None:
         """Handle set timer service call."""
         entity_id = call.data.get("entity_id")
         _LOGGER.debug("Setting timer for entity %s", entity_id)
@@ -163,10 +90,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await entity.async_turn_on()
         else:
             _LOGGER.error("Timer entity not found: %s", entity_id)
-    
-    async def handle_cancel_timer(call):
+
+    async def handle_cancel_timer(call: ServiceCall) -> None:
         """Handle cancel timer service call."""
-        
         entity_id = call.data.get("entity_id")
         _LOGGER.debug("Handling cancel timer service call for entity %s", entity_id)
         entity = get_timer_entity(entity_id)
@@ -175,48 +101,45 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             _LOGGER.error("Timer entity not found: %s", entity_id)
 
-    def get_cooldown_entity(entity_id: str):
+    def get_cooldown_entity(entity_id: str) -> Any:
         """Get cooldown entity by entity_id."""
-        entity_registry = hass.helpers.entity_registry.async_get(hass)
+        entity_registry = er.async_get(hass)
         entity_entry = entity_registry.async_get(entity_id)
-        
+
         if entity_entry and entity_entry.platform == DOMAIN:
             # Use shared utility to find entity by unique_id
-            return find_entity_by_unique_id(hass, entity_entry.unique_id, "_cooldown_active")
+            return find_entity_by_unique_id(
+                hass, entity_entry.unique_id, "_cooldown_active"
+            )
         return None
 
-    async def handle_start_cooldown(call):
+    async def handle_start_cooldown(call: ServiceCall) -> None:
         """Handle start cooldown service call."""
         entity_id = call.data.get("entity_id")
-        
-        _LOGGER.debug(
-            "Handling start cooldown service call for entity %s ", 
-            entity_id
-        )
-        
+
+        _LOGGER.debug("Handling start cooldown service call for entity %s ", entity_id)
+
         entity = get_cooldown_entity(entity_id)
         if entity:
             await entity.async_turn_on()
         else:
             _LOGGER.error("CoolDown entity not found: %s", entity_id)
 
-    async def handle_cancel_cooldown(call):
+    async def handle_cancel_cooldown(call: ServiceCall) -> None:
         """Handle cancel cooldown service call."""
         entity_id = call.data.get("entity_id")
         _LOGGER.debug("Handling cancel cooldown service call for entity %s", entity_id)
-        
+
         entity = get_cooldown_entity(entity_id)
         if entity:
             await entity.async_turn_off()
         else:
             _LOGGER.error("CoolDown entity not found: %s", entity_id)
-    
+
     hass.services.async_register(DOMAIN, "set_timer", handle_set_timer)
     hass.services.async_register(DOMAIN, "cancel_timer", handle_cancel_timer)
     hass.services.async_register(DOMAIN, "start_cooldown", handle_start_cooldown)
     hass.services.async_register(DOMAIN, "cancel_cooldown", handle_cancel_cooldown)
-    
-    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -226,17 +149,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.services.async_remove(DOMAIN, "cancel_timer")
     hass.services.async_remove(DOMAIN, "start_cooldown")
     hass.services.async_remove(DOMAIN, "cancel_cooldown")
-    
+
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
-        client = entry_data.get("client")
-        session = entry_data.get("session")
-
-        if client:
-            await client.cleanup()
-        if session and not session.closed:
-            await session.close()
-
-        hass.data[DOMAIN].pop(entry.entry_id, None)
+        entry_data = hass.data[DOMAIN].pop(entry.entry_id, {})
+        coordinator: AuxCloudCoordinator | None = entry_data.get("coordinator")
+        if coordinator is not None:
+            await coordinator.async_close()
     return unload_ok

@@ -23,7 +23,7 @@ from .const import DOMAIN
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
-    from . import AuxCloudDataUpdateCoordinator
+    from .coordinator import AuxCloudCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ async def async_setup_entry(
     _LOGGER.info("Setting up off timer sensors with coordinator from __init__.py")
 
     try:
-        devices = await coordinator.api.get_devices()
+        devices = list((coordinator.data or {}).values())
         entities = []
 
         for device in devices:
@@ -77,7 +77,7 @@ class TornadoOffTimerSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(
         self,
-        coordinator: AuxCloudDataUpdateCoordinator,
+        coordinator: AuxCloudCoordinator,
         device: dict,
     ) -> None:
         """Initialize the off timer sensor."""
