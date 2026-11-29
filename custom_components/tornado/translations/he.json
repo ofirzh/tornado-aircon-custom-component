@@ -47,14 +47,6 @@
         "name": "שעת כיבוי"
       }
     },
-    "number": {
-      "tornado_cooldown_duration": {
-        "name": "משך קירור מהיר",
-        "state_attributes": {
-          "unit_of_measurement": "דקות"
-        }
-      }
-    },
     "select": {
       "tornado_cooldown_starting_fan": {
         "name": "מאוורר התחלתי לקירור מהיר",

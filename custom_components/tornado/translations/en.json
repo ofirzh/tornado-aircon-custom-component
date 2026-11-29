@@ -47,14 +47,6 @@
         "name": "Off Timer End"
       }
     },
-    "number": {
-      "tornado_cooldown_duration": {
-        "name": "CoolDown Duration",
-        "state_attributes": {
-          "unit_of_measurement": "minutes"
-        }
-      }
-    },
     "select": {
       "tornado_cooldown_starting_fan": {
         "name": "CoolDown Starting Fan",

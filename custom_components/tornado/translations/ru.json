@@ -47,14 +47,6 @@
         "name": "Время выключения"
       }
     },
-    "number": {
-      "tornado_cooldown_duration": {
-        "name": "Длительность быстрого охлаждения",
-        "state_attributes": {
-          "unit_of_measurement": "минуты"
-        }
-      }
-    },
     "select": {
       "tornado_cooldown_starting_fan": {
         "name": "Начальный вентилятор быстрого охлаждения",

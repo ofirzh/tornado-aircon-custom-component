@@ -1,7 +1,5 @@
 set_timer:
   target:
-    device:
-      integration: tornado
     entity:
       integration: tornado
   fields:
@@ -29,15 +27,11 @@ set_timer:
 
 cancel_timer:
   target:
-    device:
-      integration: tornado
     entity:
       integration: tornado
 
 start_cooldown:
   target:
-    device:
-      integration: tornado
     entity:
       integration: tornado
   fields:
@@ -65,15 +59,11 @@ start_cooldown:
 
 cancel_cooldown:
   target:
-    device:
-      integration: tornado
     entity:
       integration: tornado
 
 start_warmup:
   target:
-    device:
-      integration: tornado
     entity:
       integration: tornado
   fields:
@@ -101,7 +91,5 @@ start_warmup:
 
 cancel_warmup:
   target:
-    device:
-      integration: tornado
     entity:
       integration: tornado
