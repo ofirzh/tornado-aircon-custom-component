@@ -236,3 +236,29 @@ async def test_unload_closes_client(hass: HomeAssistant, api: MagicMock) -> None
     assert entry.state is ConfigEntryState.NOT_LOADED
     api.close.assert_awaited()
     assert entry.entry_id not in hass.data[DOMAIN]
+
+
+@pytest.mark.usefixtures("patched_client")
+async def test_entity_names_are_short(hass: HomeAssistant) -> None:
+    """Entities use has_entity_name: device name + short translated name."""
+    entry = await _setup(hass)
+    registry = er.async_get(hass)
+    names = {
+        e.entity_id: (e.has_entity_name, e.original_name)
+        for e in er.async_entries_for_config_entry(registry, entry.entry_id)
+    }
+
+    assert names[CLIMATE] == (True, None)
+    assert names["switch.tornado_ac_small_ac_warmup"] == (True, "WarmUp")
+    assert names["select.tornado_ac_small_ac_off_timer"] == (True, "Off Timer")
+    assert names["select.tornado_ac_small_ac_cooldown_duration"] == (
+        True,
+        "CoolDown Duration",
+    )
+    assert names["sensor.tornado_ac_small_ac_off_timer_end"] == (True, "Off Timer End")
+    assert names["switch.tornado_ac_small_ac_sleep_mode"] == (True, "Sleep Mode")
+    # Friendly names are composed by Home Assistant from the device name.
+    assert (
+        hass.states.get("switch.tornado_ac_small_ac_warmup").attributes["friendly_name"]
+        == "Tornado AC Small AC WarmUp"
+    )

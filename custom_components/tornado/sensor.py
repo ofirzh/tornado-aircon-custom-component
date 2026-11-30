@@ -64,7 +64,7 @@ class TornadoOffTimerEndSensor(SensorEntity):
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} Off Timer End"
+        self._attr_has_entity_name = True
         self._attr_translation_key = f"{DOMAIN}_off_timer_end"
 
     @property

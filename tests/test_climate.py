@@ -75,7 +75,9 @@ async def entity(
 async def test_climate_entity_initialization(entity: TornadoClimateEntity) -> None:
     """Test climate entity initialization."""
     assert entity.unique_id == "test_device_id_climate"
-    assert entity.name == "Tornado AC Test AC"
+    # Named after its device: no entity name of its own.
+    assert entity.has_entity_name is True
+    assert entity.name is None
     assert entity.supported_features == (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.FAN_MODE

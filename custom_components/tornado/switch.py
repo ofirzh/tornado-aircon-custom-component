@@ -103,13 +103,12 @@ class TornadoSleepModeSwitch(CoordinatorEntity, SwitchEntity):
         # Set up switch entity attributes
         self.entity_description = SwitchEntityDescription(
             key=self._attr_unique_id,
-            name=f"Tornado AC {device.get('friendlyName')} Sleep Mode",
             translation_key=f"{DOMAIN}_sleep_mode",
             device_class=SwitchDeviceClass.SWITCH,
             icon="mdi:sleep",
         )
 
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} Sleep Mode"
+        self._attr_has_entity_name = True
         self._attr_is_on = False
 
         _LOGGER.info("Sleep mode switch initialized for device %s", self._device_id)
@@ -205,13 +204,12 @@ class TornadoEcoModeSwitch(CoordinatorEntity, SwitchEntity):
         # Set up switch entity attributes
         self.entity_description = SwitchEntityDescription(
             key=self._attr_unique_id,
-            name=f"Tornado AC {device.get('friendlyName')} Eco Mode",
             translation_key=f"{DOMAIN}_eco_mode",
             device_class=SwitchDeviceClass.SWITCH,
             icon="mdi:leaf",
         )
 
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} Eco Mode"
+        self._attr_has_entity_name = True
         self._attr_is_on = False
 
         _LOGGER.info("Eco mode switch initialized for device %s", self._device_id)
@@ -308,7 +306,7 @@ class TornadoBoostSwitch(SwitchEntity):
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} {profile.label}"
+        self._attr_has_entity_name = True
         self._attr_translation_key = f"{DOMAIN}_{profile.key}"
         self._attr_icon = profile.icon
 

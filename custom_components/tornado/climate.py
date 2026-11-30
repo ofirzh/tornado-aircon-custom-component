@@ -166,10 +166,11 @@ class TornadoClimateEntity(ClimateEntity):
         self._attr_swing_horizontal_mode = None
         self._attr_hvac_action = HVACAction.OFF
         self._attr_available = False
-        # Create entity description
+        # Named after the device (no entity name of its own).
+        self._attr_has_entity_name = True
+        self._attr_name = None
         self.entity_description = ClimateEntityDescription(
             key=self._attr_unique_id,
-            name=f"Tornado AC {device.get('friendlyName')}",
             translation_key=DOMAIN,
         )
 
