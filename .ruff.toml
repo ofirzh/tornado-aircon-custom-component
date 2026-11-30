@@ -1,6 +1,6 @@
 # The contents of this file is based on https://github.com/home-assistant/core/blob/dev/pyproject.toml
 
-target-version = "py312"
+target-version = "py313"
 
 [lint]
 select = [
@@ -8,7 +8,6 @@ select = [
 ]
 
 ignore = [
-    "ANN101", # Missing type annotation for `self` in method
     "ANN401", # Dynamically typed expressions (typing.Any) are disallowed
     "D203", # no-blank-line-before-class (incompatible with formatter)
     "D212", # multi-line-summary-first-line (incompatible with formatter)
@@ -18,7 +17,17 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
-"tests/*" = ["S101"]  # Allow assert in tests
+"tests/*" = ["S101", "PLR2004", "FBT003"]  # asserts, literals and bool args in tests
+# Vendored from maeek/ha-aux-cloud, which uses its own (narrower) ruff ruleset.
+# Keep it close to upstream so future syncs stay diffable.
+"custom_components/tornado/aux_cloud/**" = [
+    "A", "ANN", "ARG", "ASYNC109", "D", "DTZ", "E501", "EM", "FBT", "I001",
+    "N", "PLR", "TC", "TID252", "TRY", "UP038",
+]
+"tests/aux_cloud/**" = [
+    "A", "ANN", "ARG", "ASYNC109", "D", "DTZ", "E501", "EM", "FBT", "I001",
+    "N", "PLR", "PT", "S101", "S105", "S106", "TC", "TID252", "TRY", "UP038",
+]
 
 [lint.flake8-pytest-style]
 fixture-parentheses = false
