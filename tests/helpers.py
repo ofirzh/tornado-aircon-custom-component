@@ -42,6 +42,7 @@ def make_api(devices: list[dict[str, Any]]) -> MagicMock:
     api.login = AsyncMock()
     api.scan_devices = AsyncMock(return_value=snapshot(devices))
     api.set_device_params = AsyncMock(return_value={})
+    api.get_device_params = AsyncMock(return_value={"pwr": 1})
     api.run_realtime = AsyncMock()
     api.update_realtime_devices = AsyncMock()
     api.close = AsyncMock()

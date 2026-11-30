@@ -54,34 +54,46 @@ The new CoolDown feature provides instant cooling relief:
 
 See [COOLDOWN_USAGE.md](COOLDOWN_USAGE.md) for detailed usage instructions.
 
-### Timer System
-Advanced software-based timer functionality:
-- **Flexible durations** - Up to 8 hours
-- **Multiple actions** - Turn off or enable sleep mode
-- **Smart cancellation** - Automatically cancels when AC is turned off
+### Off Timer
+Turn the air conditioner off after a chosen time:
+- **One control** - pick `15 min`, `30 min` or `1-12 h` in the *Off Timer* select to start, `Off` to cancel. Setting a timer never turns the AC on.
+- **Shows when** - the *Off Timer End* sensor holds the turn-off time (Home Assistant displays "in 25 minutes").
+- **Survives restarts** - the end time is stored immediately; after a restart the timer resumes, or turns the AC off right away if it expired meanwhile.
+- **Verified** - the timer only finishes once the AC reports it is off; otherwise it retries (30 s, 1, 2, 5 min) and then shows a notification.
+- **Cancellation** - turning the AC off from Home Assistant cancels the timer; turning it off with the remote or the vendor app does not.
 
-See [TIMER_USAGE.md](TIMER_USAGE.md) for detailed usage instructions.
+Dashboard example (thermostat with the timer below it):
+
+```yaml
+type: vertical-stack
+cards:
+  - type: thermostat
+    entity: climate.tornado_ac_big_ac
+  - type: tile
+    entity: select.tornado_ac_big_ac_off_timer  # your Off Timer select
+    features:
+      - type: select-options
+```
 
 ## Usage
 
 Once configured, you will see new entities in Home Assistant for each Tornado Aircon unit:
 
 ### Core Entities
-- **Climate Entity**: `climate.tornado_[device_id]` - Main AC control
-- **Timer Sensor**: `sensor.tornado_[device_id]_timer` - Timer status and remaining time
-- **Sleep Mode Switch**: `switch.tornado_[device_id]_sleep_mode` - Direct sleep mode control
-- **🆕 CoolDown Switch**: `switch.tornado_[device_id]_cooldown` - One-button cooling relief
+- **Climate** - main AC control
+- **Off Timer** (select) - start/cancel the off timer
+- **Off Timer End** (timestamp sensor) - when the off timer turns the AC off
+- **Sleep Mode / Eco Mode** (switches)
+- **CoolDown** (switch) - one-button cooling relief
 
-### Configuration Entities  
-- **Timer Duration**: `number.tornado_[device_id]_timer_duration` - Set timer duration (0-480 min)
-- **🆕 CoolDown Duration**: `number.tornado_[device_id]_cooldown_duration` - Set cooldown duration (1-30 min)
-- **🆕 CoolDown Target Fan**: `number.tornado_[device_id]_cooldown_target_fan` - Set fan mode after cooldown
+### Configuration Entities
+- **CoolDown Duration / Starting Fan / Target Fan** - `select` entities configuring CoolDown
 
 ### Services
-- `tornado.set_timer` - Set timer with custom duration and action
-- `tornado.cancel_timer` - Cancel active timer
-- **🆕** `tornado.start_cooldown` - Start cooldown with custom settings
-- **🆕** `tornado.cancel_cooldown` - Cancel active cooldown
+- `tornado.set_timer` - start the off timer (`duration`: `15m`, `30m`, `1h` ... `12h`); target any entity or device of the AC
+- `tornado.cancel_timer` - cancel the off timer
+- `tornado.start_cooldown` - start CoolDown
+- `tornado.cancel_cooldown` - cancel CoolDown
 
 All entities can be used in automations, scripts, and dashboards for complete smart home integration.
 
