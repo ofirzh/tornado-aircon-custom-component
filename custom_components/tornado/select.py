@@ -39,26 +39,23 @@ class BoostSettingDescription:
 
     setting: str  # BoostSettings field
     suffix: str  # unique_id / translation_key suffix after the profile key
-    name: str
     icon: str
     options: tuple[str, ...]
 
 
 BOOST_SETTINGS = (
     BoostSettingDescription(
-        "duration", "duration", "Duration", "mdi:timer-cog", tuple(BOOST_DURATION_MAP)
+        "duration", "duration", "mdi:timer-cog", tuple(BOOST_DURATION_MAP)
     ),
     BoostSettingDescription(
         "start_fan",
         "starting_fan",
-        "Starting Fan",
         "mdi:fan-chevron-up",
         tuple(FAN_MODE_OPTIONS),
     ),
     BoostSettingDescription(
         "target_fan",
         "target_fan",
-        "Target Fan",
         "mdi:fan-chevron-down",
         tuple(FAN_MODE_OPTIONS),
     ),
@@ -116,8 +113,7 @@ class TornadoBoostSettingSelect(SelectEntity):
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
-        device_name = f"Tornado AC {device.get('friendlyName')}"
-        self._attr_name = f"{device_name} {profile.label} {description.name}"
+        self._attr_has_entity_name = True
         self._attr_translation_key = f"{DOMAIN}_{profile.key}_{description.suffix}"
         self._attr_icon = description.icon
         self._attr_options = list(description.options)
@@ -181,7 +177,7 @@ class TornadoOffTimerSelect(SelectEntity):
             "manufacturer": "Tornado",
             "model": "AUX Cloud",
         }
-        self._attr_name = f"Tornado AC {device.get('friendlyName')} Off Timer"
+        self._attr_has_entity_name = True
         self._attr_translation_key = f"{DOMAIN}_off_timer"
         self._attr_options = [OFF_TIMER_OPTION_OFF, *OFF_TIMER_DURATION_MAP]
 
