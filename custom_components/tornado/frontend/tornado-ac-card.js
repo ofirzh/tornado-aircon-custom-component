@@ -601,19 +601,29 @@ class TornadoAcCard extends HTMLElement {
       })}`;
     }
 
-    const presets = (this._config.timer_presets ?? DEFAULT_PRESETS).filter((p) => options.includes(p));
-    const presetButtons = presets
-      .map(
-        (p) => `<button class="chip small ${p === current ? "active" : ""}" data-action="timer"
-          data-value="${escapeHtml(p)}" ${unavailable ? "disabled" : ""}>${escapeHtml(this._durationLabel(p))}</button>`,
-      )
-      .join("");
-    const others = options
-      .filter((o) => o !== "off")
-      .map(
-        (o) => `<option value="${escapeHtml(o)}" ${o === current && !presets.includes(current) ? "selected" : ""}>${escapeHtml(this._durationLabel(o))}</option>`,
-      )
-      .join("");
+    // While a timer runs only its status and Cancel are shown; the choices
+    // come back once it is cancelled or has fired.
+    let choices = "";
+    if (!active) {
+      const presets = (this._config.timer_presets ?? DEFAULT_PRESETS).filter((p) => options.includes(p));
+      const presetButtons = presets
+        .map(
+          (p) => `<button class="chip small" data-action="timer" data-value="${escapeHtml(p)}"
+            ${unavailable ? "disabled" : ""}>${escapeHtml(this._durationLabel(p))}</button>`,
+        )
+        .join("");
+      const others = options
+        .filter((o) => o !== "off")
+        .map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(this._durationLabel(o))}</option>`)
+        .join("");
+      choices = `<div class="row chips">
+          ${presetButtons}
+          <select class="chip small more" data-action="timer-select" ${unavailable ? "disabled" : ""}>
+            <option value="" selected disabled>${this._t("timerMore")}</option>
+            ${others}
+          </select>
+        </div>`;
+    }
 
     return `<div class="section timer ${active ? "running" : ""}">
         <div class="section-title"><ha-icon icon="mdi:timer-outline"></ha-icon>${this._t("timer")}</div>
@@ -621,13 +631,7 @@ class TornadoAcCard extends HTMLElement {
           <span>${escapeHtml(status)}</span>
           ${active ? `<button class="link" data-action="timer" data-value="off">${this._t("cancel")}</button>` : ""}
         </div>
-        <div class="row chips">
-          ${presetButtons}
-          <select class="chip small more ${active && !presets.includes(current) ? "active" : ""}" data-action="timer-select" ${unavailable ? "disabled" : ""}>
-            <option value="" ${presets.includes(current) || !active ? "selected" : ""} disabled>${this._t("timerMore")}</option>
-            ${others}
-          </select>
-        </div>
+        ${choices}
       </div>`;
   }
 
@@ -761,10 +765,19 @@ class TornadoAcCard extends HTMLElement {
         break;
       case "mode":
         this._expanded.mode = false;
+        // Re-pressing the current mode or speed would only make the AC beep.
+        if (value === this._hass.states[entity_id].state) {
+          this._render();
+          break;
+        }
         this._call("climate", "set_hvac_mode", { entity_id, hvac_mode: value });
         break;
       case "fan":
         this._expanded.fan = false;
+        if (value === a.fan_mode) {
+          this._render();
+          break;
+        }
         this._call("climate", "set_fan_mode", { entity_id, fan_mode: value });
         break;
       case "swing_v":
@@ -828,8 +841,12 @@ class TornadoAcCard extends HTMLElement {
     window.clearTimeout(this._tempTimer);
     this._tempTimer = window.setTimeout(async () => {
       const temperature = this._pendingTemp;
+      const current = this._hass.states[this._config.entity]?.attributes.temperature;
       try {
-        await this._call("climate", "set_temperature", { entity_id: this._config.entity, temperature });
+        // Back where it started (or clamped at the limit): nothing to send.
+        if (temperature !== undefined && temperature !== current) {
+          await this._call("climate", "set_temperature", { entity_id: this._config.entity, temperature });
+        }
       } finally {
         this._pendingTemp = undefined;
         this._render();

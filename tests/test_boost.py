@@ -573,3 +573,47 @@ async def test_retired_duration_falls_back_to_default(
         "20min",
         "30min",
     ]
+
+
+async def test_repeating_current_mode_keeps_warmup(
+    hass: HomeAssistant, api: MagicMock
+) -> None:
+    """'Heat' while WarmUp is already heating changes nothing and keeps it."""
+    await _setup(hass)
+    await _service(hass, "switch", "turn_on", entity_id=WARMUP)
+
+    await _service(
+        hass, "climate", "set_hvac_mode", entity_id=CLIMATE, hvac_mode="heat"
+    )
+    await hass.async_block_till_done()
+
+    assert hass.states.get(WARMUP).state == "on"
+    # The command is still sent (it may resync a drifted AC).
+    assert _commands(api)[-1] == {"pwr": 1, "ac_mode": 1}
+
+
+async def test_repeating_current_fan_keeps_cooldown(hass: HomeAssistant) -> None:
+    """Re-selecting the running fan speed does not end CoolDown."""
+    await _setup(hass)
+    await _service(hass, "switch", "turn_on", entity_id=SWITCH)
+
+    await _service(hass, "climate", "set_fan_mode", entity_id=CLIMATE, fan_mode="high")
+    await hass.async_block_till_done()
+
+    assert hass.states.get(SWITCH).state == "on"
+
+
+async def test_temperature_change_keeps_cooldown(
+    hass: HomeAssistant, api: MagicMock
+) -> None:
+    """Adjusting the target temperature during CoolDown keeps it running."""
+    await _setup(hass)
+    await _service(hass, "switch", "turn_on", entity_id=SWITCH)
+
+    await _service(
+        hass, "climate", "set_temperature", entity_id=CLIMATE, temperature=22
+    )
+    await hass.async_block_till_done()
+
+    assert hass.states.get(SWITCH).state == "on"
+    assert _commands(api)[-1] == {"temp": 220}
