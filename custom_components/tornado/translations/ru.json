@@ -47,14 +47,6 @@
         "name": "Время выключения"
       }
     },
-    "number": {
-      "tornado_cooldown_duration": {
-        "name": "Длительность быстрого охлаждения",
-        "state_attributes": {
-          "unit_of_measurement": "минуты"
-        }
-      }
-    },
     "select": {
       "tornado_cooldown_starting_fan": {
         "name": "Начальный вентилятор быстрого охлаждения",
@@ -81,11 +73,8 @@
       "tornado_cooldown_duration": {
         "name": "Длительность быстрого охлаждения",
         "state": {
-          "1min": "1 минута",
-          "3min": "3 минуты",
-          "5min": "5 минут",
-          "10min": "10 минут",
           "15min": "15 минут",
+          "20min": "20 минут",
           "30min": "30 минут"
         }
       },
@@ -108,6 +97,36 @@
           "11h": "11 часов",
           "12h": "12 часов"
         }
+      },
+      "tornado_warmup_duration": {
+        "name": "WarmUp: длительность",
+        "state": {
+          "15min": "15 минут",
+          "20min": "20 минут",
+          "30min": "30 минут"
+        }
+      },
+      "tornado_warmup_starting_fan": {
+        "name": "WarmUp: стартовая скорость",
+        "state": {
+          "auto": "Авто",
+          "low": "Низкий",
+          "medium": "Средний",
+          "high": "Высокий",
+          "turbo": "Турбо",
+          "silent": "Тихий"
+        }
+      },
+      "tornado_warmup_target_fan": {
+        "name": "WarmUp: конечная скорость",
+        "state": {
+          "auto": "Авто",
+          "low": "Низкий",
+          "medium": "Средний",
+          "high": "Высокий",
+          "turbo": "Турбо",
+          "silent": "Тихий"
+        }
       }
     },
     "switch": {
@@ -120,13 +139,41 @@
       "tornado_cooldown": {
         "name": "Быстрое охлаждение",
         "state_attributes": {
-          "cooldown_active": "Быстрое охлаждение активно",
-          "cooldown_duration": "Длительность быстрого охлаждения",
-          "starting_fan_mode": "Начальный режим вентилятора",
-          "target_fan_mode": "Целевой режим вентилятора",
-          "cooldown_start_time": "Время запуска быстрого охлаждения",
-          "remaining_seconds": "Оставшиеся секунды",
-          "remaining_minutes": "Оставшиеся минуты"
+          "duration": {
+            "name": "Длительность"
+          },
+          "starting_fan_mode": {
+            "name": "Стартовая скорость"
+          },
+          "target_fan_mode": {
+            "name": "Конечная скорость"
+          },
+          "end_time": {
+            "name": "Время окончания"
+          },
+          "remaining_seconds": {
+            "name": "Осталось секунд"
+          }
+        }
+      },
+      "tornado_warmup": {
+        "name": "WarmUp",
+        "state_attributes": {
+          "duration": {
+            "name": "Длительность"
+          },
+          "starting_fan_mode": {
+            "name": "Стартовая скорость"
+          },
+          "target_fan_mode": {
+            "name": "Конечная скорость"
+          },
+          "end_time": {
+            "name": "Время окончания"
+          },
+          "remaining_seconds": {
+            "name": "Осталось секунд"
+          }
         }
       }
     }
@@ -147,26 +194,48 @@
       "description": "Отменить таймер выключения кондиционера"
     },
     "start_cooldown": {
-      "name": "Запустить быстрое охлаждение",
-      "description": "Запустить режим быстрого охлаждения для кондиционера Tornado",
+      "name": "Запустить CoolDown",
+      "description": "Включить охлаждение на стартовой скорости, затем переключить на конечную. Пустые поля берутся из сохранённых настроек CoolDown.",
       "fields": {
         "duration": {
           "name": "Длительность",
-          "description": "Длительность быстрого охлаждения в минутах"
-        },
-        "target_fan_mode": {
-          "name": "Целевой режим вентилятора",
-          "description": "Режим вентилятора для переключения после завершения быстрого охлаждения"
+          "description": "Сколько работать на стартовой скорости"
         },
         "starting_fan_mode": {
-          "name": "Начальный режим вентилятора",
-          "description": "Режим вентилятора для использования во время быстрого охлаждения"
+          "name": "Стартовая скорость",
+          "description": "Скорость вентилятора во время CoolDown"
+        },
+        "target_fan_mode": {
+          "name": "Конечная скорость",
+          "description": "Скорость вентилятора после CoolDown"
         }
       }
     },
     "cancel_cooldown": {
-      "name": "Отменить быстрое охлаждение",
-      "description": "Отменить активное быстрое охлаждение для кондиционера Tornado"
+      "name": "Остановить CoolDown",
+      "description": "Остановить CoolDown сейчас и переключить на конечную скорость"
+    },
+    "start_warmup": {
+      "name": "Запустить WarmUp",
+      "description": "Включить обогрев на стартовой скорости, затем переключить на конечную. Пустые поля берутся из сохранённых настроек WarmUp.",
+      "fields": {
+        "duration": {
+          "name": "Длительность",
+          "description": "Сколько работать на стартовой скорости"
+        },
+        "starting_fan_mode": {
+          "name": "Стартовая скорость",
+          "description": "Скорость вентилятора во время WarmUp"
+        },
+        "target_fan_mode": {
+          "name": "Конечная скорость",
+          "description": "Скорость вентилятора после WarmUp"
+        }
+      }
+    },
+    "cancel_warmup": {
+      "name": "Остановить WarmUp",
+      "description": "Остановить WarmUp сейчас и переключить на конечную скорость"
     }
   },
   "selector": {
@@ -186,6 +255,23 @@
         "10h": "10 часов",
         "11h": "11 часов",
         "12h": "12 часов"
+      }
+    },
+    "cooldown_duration": {
+      "options": {
+        "15min": "15 минут",
+        "20min": "20 минут",
+        "30min": "30 минут"
+      }
+    },
+    "fan_mode": {
+      "options": {
+        "auto": "Авто",
+        "low": "Низкий",
+        "medium": "Средний",
+        "high": "Высокий",
+        "turbo": "Турбо",
+        "silent": "Тихий"
       }
     }
   }

@@ -47,14 +47,6 @@
         "name": "Off Timer End"
       }
     },
-    "number": {
-      "tornado_cooldown_duration": {
-        "name": "CoolDown Duration",
-        "state_attributes": {
-          "unit_of_measurement": "minutes"
-        }
-      }
-    },
     "select": {
       "tornado_cooldown_starting_fan": {
         "name": "CoolDown Starting Fan",
@@ -81,11 +73,8 @@
       "tornado_cooldown_duration": {
         "name": "CoolDown Duration",
         "state": {
-          "1min": "1 minute",
-          "3min": "3 minutes",
-          "5min": "5 minutes",
-          "10min": "10 minutes",
           "15min": "15 minutes",
+          "20min": "20 minutes",
           "30min": "30 minutes"
         }
       },
@@ -108,6 +97,36 @@
           "11h": "11 hours",
           "12h": "12 hours"
         }
+      },
+      "tornado_warmup_duration": {
+        "name": "WarmUp Duration",
+        "state": {
+          "15min": "15 minutes",
+          "20min": "20 minutes",
+          "30min": "30 minutes"
+        }
+      },
+      "tornado_warmup_starting_fan": {
+        "name": "WarmUp Starting Fan",
+        "state": {
+          "auto": "Auto",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "turbo": "Turbo",
+          "silent": "Silent"
+        }
+      },
+      "tornado_warmup_target_fan": {
+        "name": "WarmUp Target Fan",
+        "state": {
+          "auto": "Auto",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "turbo": "Turbo",
+          "silent": "Silent"
+        }
       }
     },
     "switch": {
@@ -120,13 +139,41 @@
       "tornado_cooldown": {
         "name": "CoolDown",
         "state_attributes": {
-          "cooldown_active": "CoolDown Active",
-          "cooldown_duration": "CoolDown Duration",
-          "starting_fan_mode": "Starting Fan Mode",
-          "target_fan_mode": "Target Fan Mode",
-          "cooldown_start_time": "CoolDown Start Time",
-          "remaining_seconds": "Remaining Seconds",
-          "remaining_minutes": "Remaining Minutes"
+          "duration": {
+            "name": "Duration"
+          },
+          "starting_fan_mode": {
+            "name": "Starting Fan Mode"
+          },
+          "target_fan_mode": {
+            "name": "Target Fan Mode"
+          },
+          "end_time": {
+            "name": "End Time"
+          },
+          "remaining_seconds": {
+            "name": "Remaining Seconds"
+          }
+        }
+      },
+      "tornado_warmup": {
+        "name": "WarmUp",
+        "state_attributes": {
+          "duration": {
+            "name": "Duration"
+          },
+          "starting_fan_mode": {
+            "name": "Starting Fan Mode"
+          },
+          "target_fan_mode": {
+            "name": "Target Fan Mode"
+          },
+          "end_time": {
+            "name": "End Time"
+          },
+          "remaining_seconds": {
+            "name": "Remaining Seconds"
+          }
         }
       }
     }
@@ -148,25 +195,47 @@
     },
     "start_cooldown": {
       "name": "Start CoolDown",
-      "description": "Start CoolDown mode for the Tornado AC unit",
+      "description": "Turn the AC on in cool mode at the starting fan speed, then switch to the target speed. Fields left empty use the stored CoolDown settings.",
       "fields": {
         "duration": {
           "name": "Duration",
-          "description": "CoolDown duration in minutes"
-        },
-        "target_fan_mode": {
-          "name": "Target Fan Mode",
-          "description": "Fan mode to switch to after CoolDown completes"
+          "description": "How long to run at the starting speed"
         },
         "starting_fan_mode": {
-          "name": "Starting Fan Mode",
-          "description": "Fan mode to use during the CoolDown period"
+          "name": "Starting fan speed",
+          "description": "Fan speed during CoolDown"
+        },
+        "target_fan_mode": {
+          "name": "Target fan speed",
+          "description": "Fan speed after CoolDown"
         }
       }
     },
     "cancel_cooldown": {
-      "name": "Cancel CoolDown",
-      "description": "Cancel the active CoolDown for the Tornado AC unit"
+      "name": "Stop CoolDown",
+      "description": "Stop CoolDown now and switch to the target fan speed"
+    },
+    "start_warmup": {
+      "name": "Start WarmUp",
+      "description": "Turn the AC on in heat mode at the starting fan speed, then switch to the target speed. Fields left empty use the stored WarmUp settings.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long to run at the starting speed"
+        },
+        "starting_fan_mode": {
+          "name": "Starting fan speed",
+          "description": "Fan speed during WarmUp"
+        },
+        "target_fan_mode": {
+          "name": "Target fan speed",
+          "description": "Fan speed after WarmUp"
+        }
+      }
+    },
+    "cancel_warmup": {
+      "name": "Stop WarmUp",
+      "description": "Stop WarmUp now and switch to the target fan speed"
     }
   },
   "selector": {
@@ -186,6 +255,23 @@
         "10h": "10 hours",
         "11h": "11 hours",
         "12h": "12 hours"
+      }
+    },
+    "cooldown_duration": {
+      "options": {
+        "15min": "15 minutes",
+        "20min": "20 minutes",
+        "30min": "30 minutes"
+      }
+    },
+    "fan_mode": {
+      "options": {
+        "auto": "Auto",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "turbo": "Turbo",
+        "silent": "Silent"
       }
     }
   }

@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.tornado import commands as commands_module
 from custom_components.tornado import timer as timer_module
 from custom_components.tornado.aux_cloud.api import AuxNetworkError
 from custom_components.tornado.aux_cloud.api.models import DeviceUpdate
@@ -49,9 +50,9 @@ CLIMATE = "climate.tornado_ac_small_ac"
 @pytest.fixture(autouse=True)
 def fast_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make retries and confirmation waits instant."""
-    monkeypatch.setattr(timer_module, "RETRY_DELAYS", (0, 0, 0, 0))
-    monkeypatch.setattr(timer_module, "CONFIRM_TIMEOUT", 0.05)
-    monkeypatch.setattr(timer_module, "HTTP_VERIFY_DELAY", 0)
+    monkeypatch.setattr(commands_module, "RETRY_DELAYS", (0, 0, 0, 0))
+    monkeypatch.setattr(commands_module, "CONFIRM_TIMEOUT", 0.05)
+    monkeypatch.setattr(commands_module, "HTTP_VERIFY_DELAY", 0)
 
 
 @pytest.fixture
@@ -306,7 +307,7 @@ async def test_user_change_stops_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Cancelling while a retry is pending abandons the old firing."""
-    monkeypatch.setattr(timer_module, "RETRY_DELAYS", (3600, 3600, 3600, 3600))
+    monkeypatch.setattr(commands_module, "RETRY_DELAYS", (3600, 3600, 3600, 3600))
     await _setup(hass)
     _, connection = _relay(api)
     connection(True)

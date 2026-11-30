@@ -47,14 +47,6 @@
         "name": "שעת כיבוי"
       }
     },
-    "number": {
-      "tornado_cooldown_duration": {
-        "name": "משך קירור מהיר",
-        "state_attributes": {
-          "unit_of_measurement": "דקות"
-        }
-      }
-    },
     "select": {
       "tornado_cooldown_starting_fan": {
         "name": "מאוורר התחלתי לקירור מהיר",
@@ -81,11 +73,8 @@
       "tornado_cooldown_duration": {
         "name": "משך קירור מהיר",
         "state": {
-          "1min": "דקה אחת",
-          "3min": "3 דקות",
-          "5min": "5 דקות",
-          "10min": "10 דקות",
           "15min": "15 דקות",
+          "20min": "20 דקות",
           "30min": "30 דקות"
         }
       },
@@ -108,6 +97,36 @@
           "11h": "11 שעות",
           "12h": "12 שעות"
         }
+      },
+      "tornado_warmup_duration": {
+        "name": "WarmUp: משך",
+        "state": {
+          "15min": "15 דקות",
+          "20min": "20 דקות",
+          "30min": "30 דקות"
+        }
+      },
+      "tornado_warmup_starting_fan": {
+        "name": "WarmUp: מהירות התחלתית",
+        "state": {
+          "auto": "אוטומטי",
+          "low": "נמוך",
+          "medium": "בינוני",
+          "high": "גבוה",
+          "turbo": "טורבו",
+          "silent": "שקט"
+        }
+      },
+      "tornado_warmup_target_fan": {
+        "name": "WarmUp: מהירות יעד",
+        "state": {
+          "auto": "אוטומטי",
+          "low": "נמוך",
+          "medium": "בינוני",
+          "high": "גבוה",
+          "turbo": "טורבו",
+          "silent": "שקט"
+        }
       }
     },
     "switch": {
@@ -120,13 +139,41 @@
       "tornado_cooldown": {
         "name": "קירור מהיר",
         "state_attributes": {
-          "cooldown_active": "קירור מהיר פעיל",
-          "cooldown_duration": "משך קירור מהיר",
-          "starting_fan_mode": "מצב מאוורר התחלתי",
-          "target_fan_mode": "מצב מאוורר יעד",
-          "cooldown_start_time": "זמן התחלת קירור מהיר",
-          "remaining_seconds": "שניות נותרות",
-          "remaining_minutes": "דקות נותרות"
+          "duration": {
+            "name": "משך"
+          },
+          "starting_fan_mode": {
+            "name": "מהירות התחלתית"
+          },
+          "target_fan_mode": {
+            "name": "מהירות יעד"
+          },
+          "end_time": {
+            "name": "זמן סיום"
+          },
+          "remaining_seconds": {
+            "name": "שניות שנותרו"
+          }
+        }
+      },
+      "tornado_warmup": {
+        "name": "WarmUp",
+        "state_attributes": {
+          "duration": {
+            "name": "משך"
+          },
+          "starting_fan_mode": {
+            "name": "מהירות התחלתית"
+          },
+          "target_fan_mode": {
+            "name": "מהירות יעד"
+          },
+          "end_time": {
+            "name": "זמן סיום"
+          },
+          "remaining_seconds": {
+            "name": "שניות שנותרו"
+          }
         }
       }
     }
@@ -147,26 +194,48 @@
       "description": "ביטול טיימר הכיבוי של המזגן"
     },
     "start_cooldown": {
-      "name": "התחלת קירור מהיר",
-      "description": "התחלת מצב קירור מהיר עבור מזגן טורנדו",
+      "name": "הפעלת CoolDown",
+      "description": "הפעלת קירור במהירות ההתחלתית ולאחר מכן מעבר למהירות היעד. שדות ריקים לוקחים את הגדרות CoolDown השמורות.",
       "fields": {
         "duration": {
           "name": "משך",
-          "description": "משך הקירור המהיר בדקות"
-        },
-        "target_fan_mode": {
-          "name": "מצב מאוורר יעד",
-          "description": "מצב המאוורר לעבור אליו אחרי סיום הקירור המהיר"
+          "description": "כמה זמן לפעול במהירות ההתחלתית"
         },
         "starting_fan_mode": {
-          "name": "מצב מאוורר התחלתי",
-          "description": "מצב המאוורר לשימוש במהלך תקופת הקירור המהיר"
+          "name": "מהירות התחלתית",
+          "description": "מהירות המאוורר במהלך CoolDown"
+        },
+        "target_fan_mode": {
+          "name": "מהירות יעד",
+          "description": "מהירות המאוורר אחרי CoolDown"
         }
       }
     },
     "cancel_cooldown": {
-      "name": "ביטול קירור מהיר",
-      "description": "ביטול הקירור המהיר הפעיל עבור מזגן טורנדו"
+      "name": "עצירת CoolDown",
+      "description": "עצירת CoolDown עכשיו ומעבר למהירות היעד"
+    },
+    "start_warmup": {
+      "name": "הפעלת WarmUp",
+      "description": "הפעלת חימום במהירות ההתחלתית ולאחר מכן מעבר למהירות היעד. שדות ריקים לוקחים את הגדרות WarmUp השמורות.",
+      "fields": {
+        "duration": {
+          "name": "משך",
+          "description": "כמה זמן לפעול במהירות ההתחלתית"
+        },
+        "starting_fan_mode": {
+          "name": "מהירות התחלתית",
+          "description": "מהירות המאוורר במהלך WarmUp"
+        },
+        "target_fan_mode": {
+          "name": "מהירות יעד",
+          "description": "מהירות המאוורר אחרי WarmUp"
+        }
+      }
+    },
+    "cancel_warmup": {
+      "name": "עצירת WarmUp",
+      "description": "עצירת WarmUp עכשיו ומעבר למהירות היעד"
     }
   },
   "selector": {
@@ -186,6 +255,23 @@
         "10h": "10 שעות",
         "11h": "11 שעות",
         "12h": "12 שעות"
+      }
+    },
+    "cooldown_duration": {
+      "options": {
+        "15min": "15 דקות",
+        "20min": "20 דקות",
+        "30min": "30 דקות"
+      }
+    },
+    "fan_mode": {
+      "options": {
+        "auto": "אוטומטי",
+        "low": "נמוך",
+        "medium": "בינוני",
+        "high": "גבוה",
+        "turbo": "טורבו",
+        "silent": "שקט"
       }
     }
   }
