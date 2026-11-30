@@ -1,7 +1,7 @@
 """Tests for the Tornado AC climate component."""
 
 import contextlib
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.components.climate import (
@@ -15,7 +15,6 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
-
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.tornado.aux_cloud.api import AuxServerError
@@ -94,7 +93,6 @@ async def test_climate_entity_initialization(entity: TornadoClimateEntity) -> No
 
 async def test_climate_update(entity: TornadoClimateEntity) -> None:
     """Test climate entity state updates."""
-
     assert entity.hvac_mode == HVACMode.COOL
     assert entity.hvac_action == HVACAction.COOLING
     assert entity.fan_mode == "low"
@@ -290,8 +288,9 @@ async def test_coordinator_update_with_invalid_data(
     assert not entity.available
 
     # Empty params: device is treated as powered off
+    device_id = MOCK_DEVICE["endpointId"]
     coordinator.async_set_updated_data(
-        {MOCK_DEVICE["endpointId"]: {"endpointId": MOCK_DEVICE["endpointId"], "params": {}}}
+        {device_id: {"endpointId": device_id, "params": {}}}
     )
     assert entity.available
     assert entity.hvac_mode == HVACMode.OFF

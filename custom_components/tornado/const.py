@@ -18,11 +18,8 @@ OFF_TIMER_DURATION_MAP = {
     **{f"{hours}h": hours * 60 for hours in range(1, 13)},
 }
 
-COOLDOWN_DURATION_MAP = {
-    "1min": 1,
-    "3min": 3,
-    "5min": 5,
-    "10min": 10,
+BOOST_DURATION_MAP = {
     "15min": 15,
-    "30min": 30
+    "20min": 20,
+    "30min": 30,
 }

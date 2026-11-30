@@ -67,6 +67,8 @@ _MISSING_CREDENTIALS = "Missing AUX Cloud account credentials"
 # (endpoint_id, params, origin) of a command the cloud accepted.
 CommandListener = Callable[[str, dict[str, Any], str | None], None]
 PushPredicate = Callable[[dict[str, Any]], bool]
+# (endpoint_id, params) of a live device push.
+PushListener = Callable[[str, dict[str, Any]], None]
 
 
 class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
@@ -98,6 +100,7 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._websocket_connected = False
         self._api_outage_reported = False
         self._command_listeners: list[CommandListener] = []
+        self._push_listeners: list[PushListener] = []
         self._push_waiters: list[
             tuple[str, PushPredicate, asyncio.Future[dict[str, Any]]]
         ] = []
@@ -155,7 +158,7 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
     @callback
     def _handle_websocket_updates(self, updates: tuple[DeviceUpdate, ...]) -> None:
         """Merge one validated relay frame in one coordinator write."""
-        self._resolve_push_waiters(updates)
+        self._dispatch_live_pushes(updates)
         changed, recoveries = self._state.apply_updates(updates)
         if changed:
             self._publish_devices()
@@ -170,15 +173,18 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
             self._request_recovery_refresh()
 
     @callback
-    def _resolve_push_waiters(self, updates: tuple[DeviceUpdate, ...]) -> None:
-        """Complete waiters whose condition a live device push satisfies."""
-        if not self._push_waiters:
-            return
+    def _dispatch_live_pushes(self, updates: tuple[DeviceUpdate, ...]) -> None:
+        """Hand live device pushes to push listeners and matching waiters."""
         for update in updates:
             # Subscription snapshots are cached cloud state, not device reports.
-            if update.cached:
+            if update.cached or not update.params:
                 continue
             params = dict(update.params)
+            for listener in list(self._push_listeners):
+                try:
+                    listener(update.endpoint_id, params)
+                except Exception:
+                    _LOGGER.exception("Error in push listener")
             for endpoint_id, predicate, future in self._push_waiters:
                 if (
                     endpoint_id == update.endpoint_id
@@ -209,6 +215,18 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
                 future.cancel()
 
         return future, _remove
+
+    @callback
+    def async_add_push_listener(self, listener: PushListener) -> Callable[[], None]:
+        """Call listener with each live device push (not cached snapshots)."""
+        self._push_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._push_listeners:
+                self._push_listeners.remove(listener)
+
+        return _remove
 
     @callback
     def async_add_command_listener(

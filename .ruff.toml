@@ -17,6 +17,7 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
+"custom_components/tornado/select.py" = ["A005"]  # HA platform module name
 "tests/*" = ["S101", "PLR2004", "FBT003"]  # asserts, literals and bool args in tests
 # Vendored from maeek/ha-aux-cloud, which uses its own (narrower) ruff ruleset.
 # Keep it close to upstream so future syncs stay diffable.
