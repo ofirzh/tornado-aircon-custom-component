@@ -16,11 +16,16 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 
+from homeassistant.helpers.update_coordinator import UpdateFailed
+
+from custom_components.tornado.aux_cloud.api import AuxServerError
 from custom_components.tornado.climate import (
     DOMAIN,
-    AuxCloudDataUpdateCoordinator,
     TornadoClimateEntity,
 )
+from custom_components.tornado.coordinator import AuxCloudCoordinator
+
+from .helpers import assert_sent, make_api, make_coordinator, snapshot
 
 # Constants for temperature values
 MIN_TEMP = 16
@@ -45,27 +50,19 @@ MOCK_DEVICE = {
 
 @pytest.fixture
 def mock_api() -> MagicMock:
-    """Create a mock AuxCloud API."""
-    api = MagicMock()
-    api.get_devices = AsyncMock(return_value=[MOCK_DEVICE])
-    api.set_device_params = AsyncMock()
-    return api
+    """Create a fake AUX Cloud client."""
+    return make_api([MOCK_DEVICE])
 
 
 @pytest.fixture
-async def coordinator(
-    hass: HomeAssistant, mock_api: MagicMock
-) -> AuxCloudDataUpdateCoordinator:
-    """Create a mocked coordinator."""
-    coordinator = AuxCloudDataUpdateCoordinator(hass, mock_api)
-    coordinator.data = {MOCK_DEVICE["endpointId"]: MOCK_DEVICE}
-    await coordinator.async_refresh()  # Ensure initial data is set
-    return coordinator
+async def coordinator(hass: HomeAssistant, mock_api: MagicMock) -> AuxCloudCoordinator:
+    """Create a real coordinator backed by the fake client."""
+    return await make_coordinator(hass, mock_api)
 
 
 @pytest.fixture
 async def entity(
-    hass: HomeAssistant, coordinator: AuxCloudDataUpdateCoordinator
+    hass: HomeAssistant, coordinator: AuxCloudCoordinator
 ) -> TornadoClimateEntity:
     """Create a mocked climate entity."""
     entity = TornadoClimateEntity(hass, coordinator, MOCK_DEVICE)
@@ -97,7 +94,6 @@ async def test_climate_entity_initialization(entity: TornadoClimateEntity) -> No
 
 async def test_climate_update(entity: TornadoClimateEntity) -> None:
     """Test climate entity state updates."""
-    await entity.async_update()
 
     assert entity.hvac_mode == HVACMode.COOL
     assert entity.hvac_action == HVACAction.COOLING
@@ -114,34 +110,54 @@ async def test_set_temperature(
 ) -> None:
     """Test setting temperature."""
     await entity.async_set_temperature(**{ATTR_TEMPERATURE: 24.0})
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"temp": 240})
+    assert_sent(mock_api, {"temp": 240})
 
 
 async def test_set_hvac_mode(entity: TornadoClimateEntity, mock_api: MagicMock) -> None:
     """Test setting HVAC mode."""
     await entity.async_set_hvac_mode(HVACMode.HEAT)
-    mock_api.set_device_params.assert_called_once_with(
-        MOCK_DEVICE, {"pwr": 1, "ac_mode": 1}
-    )
+    assert_sent(mock_api, {"pwr": 1, "ac_mode": 1})
 
 
 async def test_turn_off(entity: TornadoClimateEntity, mock_api: MagicMock) -> None:
     """Test turning device off."""
     await entity.async_turn_off()
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"pwr": 0})
+    assert_sent(mock_api, {"pwr": 0})
 
 
 async def test_coordinator_update_error(
     hass: HomeAssistant, mock_api: MagicMock
 ) -> None:
-    """Test coordinator update with error."""
-    mock_api.get_devices.side_effect = Exception("API Error")
-    coordinator = AuxCloudDataUpdateCoordinator(hass, mock_api)
+    """A cloud failure during the scan surfaces as UpdateFailed."""
+    coordinator = await make_coordinator(hass, mock_api)
+    mock_api.scan_devices.side_effect = AuxServerError("API Error")
 
-    # Test that the coordinator's update method raises the exception
-    with pytest.raises(Exception, match="API Error"):
+    with pytest.raises(UpdateFailed, match="API Error"):
         # ruff: noqa: SLF001
         await coordinator._async_update_data()
+
+
+async def test_command_is_applied_optimistically(
+    coordinator: AuxCloudCoordinator, entity: TornadoClimateEntity
+) -> None:
+    """The UI reflects a command before any push or scan confirms it."""
+    await entity.async_set_fan_mode("high")
+    assert entity.fan_mode == "high"
+    assert coordinator.data["test_device_id"]["params"]["ac_mark"] == 3
+
+
+async def test_failed_command_is_rolled_back(
+    entity: TornadoClimateEntity, mock_api: MagicMock
+) -> None:
+    """A rejected command restores the previous state."""
+    mock_api.set_device_params.side_effect = AuxServerError("rejected")
+    await entity.async_set_fan_mode("high")
+    assert entity.fan_mode == "low"
+
+
+async def test_entity_does_not_poll(entity: TornadoClimateEntity) -> None:
+    """State comes from the coordinator; HA must not poll the entity."""
+    assert entity.should_poll is False
 
 
 @pytest.fixture(autouse=True)
@@ -176,7 +192,7 @@ async def cleanup_timers(hass: HomeAssistant) -> None:
 async def test_set_fan_mode(entity: TornadoClimateEntity, mock_api: MagicMock) -> None:
     """Test setting fan mode."""
     await entity.async_set_fan_mode("high")
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_mark": 3})
+    assert_sent(mock_api, {"ac_mark": 3})
 
 
 async def test_set_turbo_fan_mode(
@@ -185,7 +201,7 @@ async def test_set_turbo_fan_mode(
 ) -> None:
     """Test setting turbo fan mode."""
     await entity.async_set_fan_mode("turbo")
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_mark": 4})
+    assert_sent(mock_api, {"ac_mark": 4})
 
 
 async def test_set_silent_fan_mode(
@@ -194,7 +210,7 @@ async def test_set_silent_fan_mode(
 ) -> None:
     """Test setting silent fan mode."""
     await entity.async_set_fan_mode("silent")
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_mark": 5})
+    assert_sent(mock_api, {"ac_mark": 5})
 
 
 async def test_set_swing_mode(
@@ -202,28 +218,28 @@ async def test_set_swing_mode(
 ) -> None:
     """Test setting vertical and horizontal swing modes."""
     await entity.async_set_swing_mode(SWING_ON)
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_vdir": 1})
+    assert_sent(mock_api, {"ac_vdir": 1})
 
     mock_api.set_device_params.reset_mock()
 
     await entity.async_set_swing_horizontal_mode(SWING_ON)
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_hdir": 1})
+    assert_sent(mock_api, {"ac_hdir": 1})
 
     mock_api.set_device_params.reset_mock()
 
     await entity.async_set_swing_mode(SWING_OFF)
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_vdir": 0})
+    assert_sent(mock_api, {"ac_vdir": 0})
 
     mock_api.set_device_params.reset_mock()
 
     await entity.async_set_swing_horizontal_mode(SWING_OFF)
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"ac_hdir": 0})
+    assert_sent(mock_api, {"ac_hdir": 0})
 
 
 async def test_turn_on(entity: TornadoClimateEntity, mock_api: MagicMock) -> None:
     """Test turning device on."""
     await entity.async_turn_on()
-    mock_api.set_device_params.assert_called_once_with(MOCK_DEVICE, {"pwr": 1})
+    assert_sent(mock_api, {"pwr": 1})
 
 
 async def test_device_properties(entity: TornadoClimateEntity) -> None:
@@ -266,20 +282,19 @@ async def test_temperature_limits(entity: TornadoClimateEntity) -> None:
 
 
 async def test_coordinator_update_with_invalid_data(
-    coordinator: AuxCloudDataUpdateCoordinator, entity: TornadoClimateEntity
+    coordinator: AuxCloudCoordinator, entity: TornadoClimateEntity
 ) -> None:
-    """Test coordinator update with invalid data."""
-    # Test with missing device
-    coordinator.data = {}
-    await entity.async_update()
-    assert entity.available  # Entity remains available even without data
-    assert entity.hvac_mode == HVACMode.COOL  # Retains last known mode
+    """Test coordinator update with missing device and empty params."""
+    # Missing device: entity becomes unavailable
+    coordinator.async_set_updated_data({})
+    assert not entity.available
 
-    # Test with invalid params
-    coordinator.data = {MOCK_DEVICE["endpointId"]: {"params": {}}}
-    await entity.async_update()
+    # Empty params: device is treated as powered off
+    coordinator.async_set_updated_data(
+        {MOCK_DEVICE["endpointId"]: {"endpointId": MOCK_DEVICE["endpointId"], "params": {}}}
+    )
     assert entity.available
-    assert entity.hvac_mode == HVACMode.COOL  # Retains last known mode
+    assert entity.hvac_mode == HVACMode.OFF
 
 
 async def test_set_invalid_temperature(
@@ -309,7 +324,7 @@ async def test_api_error_handling(
 
 
 async def test_hvac_action_mapping(
-    coordinator: AuxCloudDataUpdateCoordinator,
+    coordinator: AuxCloudCoordinator,
     entity: TornadoClimateEntity,
     mock_api: MagicMock,
 ) -> None:
@@ -326,7 +341,7 @@ async def test_hvac_action_mapping(
             },
         }
         # Mock the API to return the updated device
-        mock_api.get_devices.return_value = [updated_device]
+        mock_api.scan_devices.return_value = snapshot([updated_device])
         # Trigger a coordinator refresh which will fetch the updated data
         await coordinator.async_refresh()
 

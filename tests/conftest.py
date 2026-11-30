@@ -19,3 +19,8 @@ def _prewarm_pycares_shutdown_thread() -> None:
     before/after thread snapshot is taken, makes it invisible to that diff.
     """
     pycares.Channel()
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    """Let Home Assistant load custom_components/tornado in tests."""
