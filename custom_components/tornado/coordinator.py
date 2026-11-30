@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -63,6 +64,10 @@ _DEVICE_GONE = "AUX Cloud device is no longer available"
 _REAUTH_REQUIRED = "AUX Cloud credentials must be updated"
 _MISSING_CREDENTIALS = "Missing AUX Cloud account credentials"
 
+# (endpoint_id, params, origin) of a command the cloud accepted.
+CommandListener = Callable[[str, dict[str, Any], str | None], None]
+PushPredicate = Callable[[dict[str, Any]], bool]
+
 
 class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
     """Own the AUX Cloud inventory, push state, and command transactions."""
@@ -92,6 +97,10 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self._websocket_task: asyncio.Task[None] | None = None
         self._websocket_connected = False
         self._api_outage_reported = False
+        self._command_listeners: list[CommandListener] = []
+        self._push_waiters: list[
+            tuple[str, PushPredicate, asyncio.Future[dict[str, Any]]]
+        ] = []
 
     # ------------------------------------------------------------------ realtime
 
@@ -146,6 +155,7 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
     @callback
     def _handle_websocket_updates(self, updates: tuple[DeviceUpdate, ...]) -> None:
         """Merge one validated relay frame in one coordinator write."""
+        self._resolve_push_waiters(updates)
         changed, recoveries = self._state.apply_updates(updates)
         if changed:
             self._publish_devices()
@@ -160,6 +170,61 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
             self._request_recovery_refresh()
 
     @callback
+    def _resolve_push_waiters(self, updates: tuple[DeviceUpdate, ...]) -> None:
+        """Complete waiters whose condition a live device push satisfies."""
+        if not self._push_waiters:
+            return
+        for update in updates:
+            # Subscription snapshots are cached cloud state, not device reports.
+            if update.cached:
+                continue
+            params = dict(update.params)
+            for endpoint_id, predicate, future in self._push_waiters:
+                if (
+                    endpoint_id == update.endpoint_id
+                    and not future.done()
+                    and predicate(params)
+                ):
+                    future.set_result(params)
+
+    @callback
+    def async_wait_for_push(
+        self, endpoint_id: str, predicate: PushPredicate
+    ) -> tuple[asyncio.Future[dict[str, Any]], Callable[[], None]]:
+        """
+        Return a future completed by the next live push matching predicate.
+
+        Register the waiter before sending the command it confirms. The second
+        value removes the waiter and must always be called.
+        """
+        future: asyncio.Future[dict[str, Any]] = self.hass.loop.create_future()
+        waiter = (endpoint_id, predicate, future)
+        self._push_waiters.append(waiter)
+
+        @callback
+        def _remove() -> None:
+            if waiter in self._push_waiters:
+                self._push_waiters.remove(waiter)
+            if not future.done():
+                future.cancel()
+
+        return future, _remove
+
+    @callback
+    def async_add_command_listener(
+        self, listener: CommandListener
+    ) -> Callable[[], None]:
+        """Call listener after each command the cloud accepted."""
+        self._command_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._command_listeners:
+                self._command_listeners.remove(listener)
+
+        return _remove
+
+    @callback
     def _request_recovery_refresh(self) -> None:
         """Queue a batched refresh after the current coordinator callback returns."""
         self.config_entry.async_create_task(
@@ -171,6 +236,10 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
 
     async def async_close(self) -> None:
         """Close coordinator resources."""
+        for _endpoint_id, _predicate, future in self._push_waiters:
+            if not future.done():
+                future.cancel()
+        self._push_waiters.clear()
         if self._websocket_task is not None and not self._websocket_task.done():
             self._websocket_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -184,10 +253,26 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
         """Return the current snapshot of one device."""
         return (self.data or self._state.data).get(endpoint_id)
 
+    async def async_query_device_params(self, endpoint_id: str) -> dict[str, Any]:
+        """Read the device's current parameters from the cloud over HTTP."""
+        current = self.get_device(endpoint_id)
+        if current is None:
+            raise AuxApiError(_DEVICE_GONE)
+        return await self.api.get_device_params(current, [])
+
     async def async_set_device_params(
-        self, endpoint_id: str, params: dict[str, Any]
+        self,
+        endpoint_id: str,
+        params: dict[str, Any],
+        *,
+        origin: str | None = None,
     ) -> None:
-        """Serialize and publish one optimistic device command transaction."""
+        """
+        Serialize and publish one optimistic device command transaction.
+
+        ``origin`` tags commands sent by integration features (e.g. the off
+        timer) so command listeners can tell them apart from user commands.
+        """
         async with self._command_locks.setdefault(endpoint_id, asyncio.Lock()):
             current = self.get_device(endpoint_id)
             if current is None:
@@ -208,6 +293,11 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
             # later device pushes remain authoritative.
             if self._state.confirm_command(token, params):
                 self._publish_devices()
+        for listener in list(self._command_listeners):
+            try:
+                listener(endpoint_id, params, origin)
+            except Exception:
+                _LOGGER.exception("Error in command listener")
 
     @callback
     def _publish_devices(self) -> None:
