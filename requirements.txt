@@ -2,4 +2,7 @@
 # pytest-homeassistant-custom-component pins homeassistant, pytest, aiohttp, etc.
 pytest-homeassistant-custom-component==0.13.375
 pycryptodomex
+# Frontend is a dependency of the integration (serves the dashboard card);
+# keep in step with the homeassistant version pinned above.
+home-assistant-frontend==20260930.5
 ruff==0.9.6
