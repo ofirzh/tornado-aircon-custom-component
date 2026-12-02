@@ -242,7 +242,10 @@ class TornadoAcCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     const signature = this._stateSignature();
-    if (signature !== this._signature) {
+    // Re-render when our entities change, and at least once per minute so
+    // countdowns ("in N min") stay current while other states update.
+    const minute = Math.floor(Date.now() / 60000);
+    if (signature !== this._signature || minute !== this._renderedMinute) {
       this._signature = signature;
       this._render();
     }
@@ -257,11 +260,22 @@ class TornadoAcCard extends HTMLElement {
   }
 
   connectedCallback() {
-    // Refresh the "in N min" countdown.
+    // Refresh the "in N min" countdown. Mobile apps freeze timers while in
+    // the background, so also refresh as soon as the page is shown again.
     this._tick = window.setInterval(() => this._render(), 30000);
+    this._onVisible = () => {
+      if (document.visibilityState === "visible") this._render();
+    };
+    document.addEventListener("visibilitychange", this._onVisible);
+    window.addEventListener("pageshow", this._onVisible);
+    window.addEventListener("focus", this._onVisible);
+    this._render();
   }
 
   disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._onVisible);
+    window.removeEventListener("pageshow", this._onVisible);
+    window.removeEventListener("focus", this._onVisible);
     window.clearInterval(this._tick);
     window.clearTimeout(this._tempTimer);
     this._closeConfirm();
@@ -341,6 +355,7 @@ class TornadoAcCard extends HTMLElement {
 
   _render() {
     if (!this._config) return;
+    this._renderedMinute = Math.floor(Date.now() / 60000);
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
