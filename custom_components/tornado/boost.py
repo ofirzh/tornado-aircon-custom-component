@@ -261,12 +261,21 @@ class BoostManager:
 
     @callback
     def _handle_command(
-        self, endpoint_id: str, params: dict[str, Any], origin: str | None
+        self,
+        endpoint_id: str,
+        _params: dict[str, Any],
+        origin: str | None,
+        changed: dict[str, Any],
     ) -> None:
-        """End when the AC is changed from Home Assistant by anything else."""
+        """
+        End when power, mode or fan is changed from HA by anything else.
+
+        Commands that repeat the current values (e.g. "heat" while already
+        heating, from an automation or a voice assistant) do not end it.
+        """
         if origin == self.profile.key or endpoint_id not in self._runs:
             return
-        if any(key in params for key in _USER_CONTROLLED):
+        if any(key in changed for key in _USER_CONTROLLED):
             _LOGGER.info(
                 "%s changed from Home Assistant; %s ends",
                 endpoint_id,

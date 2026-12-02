@@ -163,7 +163,11 @@ class OffTimerManager:
 
     @callback
     def _handle_command(
-        self, endpoint_id: str, params: dict[str, Any], origin: str | None
+        self,
+        endpoint_id: str,
+        params: dict[str, Any],
+        origin: str | None,
+        _changed: dict[str, Any],
     ) -> None:
         """Cancel the timer when the AC is turned off through Home Assistant."""
         if origin == ORIGIN_OFF_TIMER or params.get("pwr") != 0:

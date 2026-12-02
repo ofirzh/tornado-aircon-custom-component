@@ -64,8 +64,9 @@ _DEVICE_GONE = "AUX Cloud device is no longer available"
 _REAUTH_REQUIRED = "AUX Cloud credentials must be updated"
 _MISSING_CREDENTIALS = "Missing AUX Cloud account credentials"
 
-# (endpoint_id, params, origin) of a command the cloud accepted.
-CommandListener = Callable[[str, dict[str, Any], str | None], None]
+# (endpoint_id, params, origin, changed) of a command the cloud accepted;
+# changed holds the params whose values differ from the state before it.
+CommandListener = Callable[[str, dict[str, Any], str | None, dict[str, Any]], None]
 PushPredicate = Callable[[dict[str, Any]], bool]
 # (endpoint_id, params) of a live device push.
 PushListener = Callable[[str, dict[str, Any]], None]
@@ -295,6 +296,10 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
             current = self.get_device(endpoint_id)
             if current is None:
                 raise AuxApiError(_DEVICE_GONE)
+            before = dict(current.get("params") or {})
+            changed = {
+                key: value for key, value in params.items() if before.get(key) != value
+            }
             token = self._state.begin_command(endpoint_id, params)
             if token is None:
                 raise AuxApiError(_DEVICE_GONE)
@@ -313,7 +318,7 @@ class AuxCloudCoordinator(DataUpdateCoordinator[CoordinatorData]):
                 self._publish_devices()
         for listener in list(self._command_listeners):
             try:
-                listener(endpoint_id, params, origin)
+                listener(endpoint_id, params, origin, changed)
             except Exception:
                 _LOGGER.exception("Error in command listener")
 
