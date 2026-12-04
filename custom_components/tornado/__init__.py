@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
 from homeassistant.const import Platform
 from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
@@ -78,7 +79,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
 
 
 async def _async_register_card(hass: HomeAssistant) -> None:
-    """Serve frontend/tornado-ac-card.js and add it to every dashboard."""
+    """Serve frontend/tornado-ac-card.js and load it on every dashboard."""
     path = Path(__file__).parent / "frontend" / CARD_FILENAME
 
     def _digest() -> str:
@@ -89,7 +90,34 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(path), cache_headers=True)]
     )
-    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    url = f"{CARD_URL}?v={version}"
+    if not await _async_register_resource(hass, url):
+        add_extra_js_url(hass, url)
+
+
+async def _async_register_resource(hass: HomeAssistant, url: str) -> bool:
+    """
+    Keep the card in the dashboard resources; return False if that isn't possible.
+
+    The cast receiver (e.g. a Nest Hub) loads only dashboard resources, not the
+    frontend's extra modules, so the card has to be a resource to render there.
+    YAML-mode resources are read-only; the caller then falls back to extra modules.
+    """
+    lovelace = hass.data.get(LOVELACE_DATA)
+    if lovelace is None or lovelace.resource_mode != MODE_STORAGE:
+        return False
+    resources = lovelace.resources
+    await resources.async_get_info()  # loads the stored resources
+    for item in resources.async_items():
+        if item["url"].split("?")[0] != CARD_URL:
+            continue
+        if item["url"] != url or item["type"] != "module":
+            await resources.async_update_item(
+                item["id"], {"res_type": "module", "url": url}
+            )
+        return True
+    await resources.async_create_item({"res_type": "module", "url": url})
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
