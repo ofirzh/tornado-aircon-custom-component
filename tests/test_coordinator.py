@@ -118,6 +118,33 @@ async def test_push_update_reaches_entity_without_http(
 
 
 @pytest.mark.usefixtures("patched_client")
+async def test_cached_subscription_does_not_replace_ambient_temperature(
+    hass: HomeAssistant, api: MagicMock
+) -> None:
+    """A late subscription acknowledgement cannot replace a fresh room reading."""
+    await _setup(hass)
+    listener, _ = _realtime_callbacks(api)
+
+    listener(
+        (
+            DeviceUpdate(
+                DEVICE_ID, {"envtemp": 250, "pwr": 1}, available=True, cached=True
+            ),
+        )
+    )
+    await hass.async_block_till_done()
+
+    state = hass.states.get(CLIMATE)
+    assert state.attributes["current_temperature"] == 27.6
+    assert state.state != STATE_OFF  # other cached values still apply
+
+    listener((DeviceUpdate(DEVICE_ID, {"envtemp": 281}, available=True),))
+    await hass.async_block_till_done()
+
+    assert hass.states.get(CLIMATE).attributes["current_temperature"] == 28.1
+
+
+@pytest.mark.usefixtures("patched_client")
 async def test_relay_health_switches_polling_interval(
     hass: HomeAssistant, api: MagicMock
 ) -> None:
