@@ -1,6 +1,9 @@
 # Test/lint environment. Python >= 3.14 (matches Home Assistant 2026.x).
 # pytest-homeassistant-custom-component pins homeassistant, pytest, aiohttp, etc.
 pytest-homeassistant-custom-component==0.13.375
+# The test plugin above patches habluetooth.util.recover_adapter, which newer
+# releases (seen with 10.0.1) no longer have.
+habluetooth==8.0.0
 pycryptodomex
 # Frontend is a dependency of the integration (serves the dashboard card);
 # keep in step with the homeassistant version pinned above.

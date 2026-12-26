@@ -10,7 +10,7 @@ CONF_REGION = "region"
 # Supported regions
 REGIONS = ["eu", "usa"]
 
-# Off timer: select option -> minutes. "off" (OFF_TIMER_OPTION_OFF) cancels.
+# Off and on timers: select option -> minutes. "off" (OFF_TIMER_OPTION_OFF) cancels.
 OFF_TIMER_OPTION_OFF = "off"
 OFF_TIMER_DURATION_MAP = {
     "15m": 15,

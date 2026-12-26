@@ -18,6 +18,7 @@ from .const import (
     OFF_TIMER_DURATION_MAP,
     OFF_TIMER_OPTION_OFF,
 )
+from .timer import TIMER_PROFILES
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
     from .boost import BoostManager
     from .coordinator import AuxCloudCoordinator
-    from .timer import OffTimerManager
+    from .timer import PowerTimerManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,8 +73,9 @@ async def async_setup_entry(
     coordinator: AuxCloudCoordinator = entry_data["coordinator"]
     entities: list[SelectEntity] = []
     for device in (coordinator.data or {}).values():
-        entities.append(
-            TornadoOffTimerSelect(coordinator, entry_data["off_timers"], device)
+        entities.extend(
+            TornadoTimerSelect(coordinator, entry_data[profile.store_key], device)
+            for profile in TIMER_PROFILES
         )
         entities.extend(
             TornadoBoostSettingSelect(
@@ -153,24 +155,27 @@ class TornadoBoostSettingSelect(SelectEntity):
         )
 
 
-class TornadoOffTimerSelect(SelectEntity):
-    """Off timer: pick a duration to start it, "off" to cancel it."""
+class TornadoTimerSelect(SelectEntity):
+    """Off/on timer: pick a duration to start it, "off" to cancel it."""
 
     _attr_should_poll = False
-    _attr_icon = "mdi:timer-outline"
 
     def __init__(
         self,
         coordinator: AuxCloudCoordinator,
-        timers: OffTimerManager,
+        timers: PowerTimerManager,
         device: dict,
     ) -> None:
-        """Initialize the off timer select."""
+        """Initialize the timer select."""
+        key = timers.profile.key
+        self._attr_icon = (
+            "mdi:timer-play-outline" if timers.profile.power else "mdi:timer-outline"
+        )
         self._coordinator = coordinator
         self._timers = timers
         self._device_id = device["endpointId"]
         # Keeps the unique_id (and entity_id) of the former duration select.
-        self._attr_unique_id = f"{device['endpointId']}_off_timer_duration"
+        self._attr_unique_id = f"{device['endpointId']}_{key}_duration"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, device["endpointId"])},
             "name": f"Tornado AC {device.get('friendlyName')}",
@@ -178,7 +183,7 @@ class TornadoOffTimerSelect(SelectEntity):
             "model": "AUX Cloud",
         }
         self._attr_has_entity_name = True
-        self._attr_translation_key = f"{DOMAIN}_off_timer"
+        self._attr_translation_key = f"{DOMAIN}_{key}"
         self._attr_options = [OFF_TIMER_OPTION_OFF, *OFF_TIMER_DURATION_MAP]
 
     @property
@@ -194,7 +199,7 @@ class TornadoOffTimerSelect(SelectEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Expose the turn-off time for automations."""
+        """Expose the end time for automations."""
         timer = self._timers.get(self._device_id)
         return {"end_time": timer.end.isoformat() if timer else None}
 
@@ -214,11 +219,11 @@ class TornadoOffTimerSelect(SelectEntity):
         )
 
     async def async_select_option(self, option: str) -> None:
-        """Start or cancel the off timer."""
+        """Start or cancel the timer."""
         if option == OFF_TIMER_OPTION_OFF:
             await self._timers.async_cancel(self._device_id)
         elif option in OFF_TIMER_DURATION_MAP:
             await self._timers.async_set(self._device_id, option)
         else:
-            msg = f"Invalid off timer option: {option}"
+            msg = f"Invalid timer option: {option}"
             raise ValueError(msg)

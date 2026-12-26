@@ -198,6 +198,12 @@ class TornadoClimateEntity(ClimateEntity):
         """Return device specific attributes."""
         return self._attr_device_info
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose the mode the AC resumes when it is only powered on."""
+        params = (self._device or {}).get("params") or {}
+        return {"last_hvac_mode": HVAC_MODE_MAP.get(params.get("ac_mode"))}
+
     async def async_added_to_hass(self) -> None:
         """When entity is added to hass."""
         await super().async_added_to_hass()

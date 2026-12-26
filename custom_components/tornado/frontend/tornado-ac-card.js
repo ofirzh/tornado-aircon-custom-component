@@ -1,20 +1,20 @@
 /*
  * Tornado AC card — one card per air conditioner with power, mode,
- * temperature, fan, swing, Sleep/Eco and the off timer.
+ * temperature, fan, swing, Sleep/Eco and the on/off timers.
  *
  *   type: custom:tornado-ac-card
  *   entity: climate.tornado_ac_big_ac
  *   name: Big AC                    # optional
  *   timer_presets: [30m, 1h, 2h, 4h] # optional quick timer buttons
  *
- * The off timer select/sensor and the Sleep/Eco switches are found on the
- * same device automatically; timer_entity / timer_end_entity /
- * sleep_entity / eco_entity override the lookup.
+ * The timer selects/sensors and the Sleep/Eco switches are found on the same
+ * device automatically; timer_entity / timer_end_entity / on_timer_entity /
+ * on_timer_end_entity / sleep_entity / eco_entity override the lookup.
  *
  * Served by the Tornado integration; no dashboard resource needed.
  */
 
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 const STRINGS = {
   en: {
@@ -49,6 +49,11 @@ const STRINGS = {
     timer: "Off timer",
     timerOff: "No timer",
     timerAt: "Turns off at {time}",
+    onTimer: "On timer",
+    onTimerAt: "Turns on at {time}",
+    onConfirmTitle: "Turn on {device} at {time}?",
+    onConfirmNote: "It resumes its last mode. To change it, press Cancel and set the mode first.",
+    onConfirmStart: "Confirm",
     timerIn: "in {left}",
     timerMore: "More…",
     cancel: "Cancel",
@@ -93,6 +98,11 @@ const STRINGS = {
     timer: "Таймер выключения",
     timerOff: "Таймер не стоит",
     timerAt: "Выключится в {time}",
+    onTimer: "Таймер включения",
+    onTimerAt: "Включится в {time}",
+    onConfirmTitle: "Включить {device} в {time}?",
+    onConfirmNote: "Включится в последнем режиме. Чтобы изменить его, нажмите «Отмена» и сначала выберите режим.",
+    onConfirmStart: "Подтвердить",
     timerIn: "через {left}",
     timerMore: "Ещё…",
     cancel: "Отменить",
@@ -137,6 +147,11 @@ const STRINGS = {
     timer: "טיימר כיבוי",
     timerOff: "אין טיימר",
     timerAt: "ייכבה ב־{time}",
+    onTimer: "טיימר הדלקה",
+    onTimerAt: "יידלק ב־{time}",
+    onConfirmTitle: "להדליק את {device} ב־{time}?",
+    onConfirmNote: "המזגן יידלק במצב האחרון. כדי לשנות, לחצו על ביטול ובחרו קודם מצב.",
+    onConfirmStart: "אישור",
     timerIn: "בעוד {left}",
     timerMore: "עוד…",
     cancel: "ביטול",
@@ -183,12 +198,18 @@ const BOOSTS = [
   { key: "cooldown", mode: "cool", icon: "mdi:snowflake-alert", color: "var(--state-climate-cool-color, #2b9af9)" },
   { key: "warmup", mode: "heat", icon: "mdi:sun-thermometer", color: "var(--state-climate-heat-color, #ff8100)" },
 ];
+const TIMERS = {
+  off: { select: "timer_entity", end: "timer_end_entity", title: "timer", at: "timerAt", icon: "mdi:timer-outline" },
+  on: { select: "on_timer_entity", end: "on_timer_end_entity", title: "onTimer", at: "onTimerAt", icon: "mdi:timer-play-outline" },
+};
 const TEMP_DEBOUNCE_MS = 1200;
 
 // translation_key -> config key, with an entity_id suffix fallback.
 const RELATED = {
   timer_entity: { domain: "select", key: "tornado_off_timer", suffix: "_off_timer_duration" },
   timer_end_entity: { domain: "sensor", key: "tornado_off_timer_end", suffix: "_off_timer_status" },
+  on_timer_entity: { domain: "select", key: "tornado_on_timer", suffix: "_on_timer" },
+  on_timer_end_entity: { domain: "sensor", key: "tornado_on_timer_end", suffix: "_on_timer_end" },
   sleep_entity: { domain: "switch", key: "tornado_sleep_mode", suffix: "_sleep_mode" },
   eco_entity: { domain: "switch", key: "tornado_eco_mode", suffix: "_eco_mode" },
   ...Object.fromEntries(
@@ -467,7 +488,8 @@ class TornadoAcCard extends HTMLElement {
 
         ${this._optionsSection(isOn)}
 
-        ${this._timerSection(unavailable)}
+        ${this._timerSection("on", { unavailable, isOn })}
+        ${this._timerSection("off", { unavailable, isOn })}
       </div></ha-card>`;
   }
 
@@ -596,34 +618,45 @@ class TornadoAcCard extends HTMLElement {
       </div>`;
   }
 
-  _timerSection(unavailable) {
-    const selectId = this._related("timer_entity");
+  /*
+   * Off timer or on timer section. While a timer runs only its status and
+   * Cancel are shown; the choices come back once it is cancelled or has fired.
+   * A running on timer stays visible while the AC is on, so it isn't forgotten.
+   */
+  _timerSection(kind, { unavailable, isOn }) {
+    const timer = TIMERS[kind];
+    const selectId = this._related(timer.select);
     const select = selectId && this._hass.states[selectId];
     if (!select) return "";
     const options = select.attributes.options ?? [];
     const current = select.state;
     const active = current && current !== "off" && current !== "unknown" && current !== "unavailable";
+    if (kind === "on" && isOn && !active) return "";
 
-    const endId = this._related("timer_end_entity");
+    const endId = this._related(timer.end);
     const endState = endId && this._hass.states[endId];
     const endIso = endState?.state ?? select.attributes.end_time;
     const end = endIso && !["unknown", "unavailable", ""].includes(endIso) ? new Date(endIso) : null;
 
     let status = this._t("timerOff");
     if (active && end && !Number.isNaN(end.getTime())) {
-      status = `${this._t("timerAt", { time: this._formatTime(end) })} · ${this._t("timerIn", {
+      status = `${this._t(timer.at, { time: this._formatTime(end) })} · ${this._t("timerIn", {
         left: this._formatLeft(end.getTime() - Date.now()),
       })}`;
     }
+    // What the AC will resume; while it is on, its mode is shown above anyway.
+    const resume = kind === "on" && active && !isOn && !unavailable ? this._resumeState() : null;
+    const resumeHtml = resume?.mode
+      ? `<div class="resume" style="color:${resume.color}"><ha-icon icon="${resume.icon}"></ha-icon>
+          ${escapeHtml([resume.label, resume.temp].filter(Boolean).join(" · "))}</div>`
+      : "";
 
-    // While a timer runs only its status and Cancel are shown; the choices
-    // come back once it is cancelled or has fired.
     let choices = "";
     if (!active) {
       const presets = (this._config.timer_presets ?? DEFAULT_PRESETS).filter((p) => options.includes(p));
       const presetButtons = presets
         .map(
-          (p) => `<button class="chip small" data-action="timer" data-value="${escapeHtml(p)}"
+          (p) => `<button class="chip small" data-action="timer" data-kind="${kind}" data-value="${escapeHtml(p)}"
             ${unavailable ? "disabled" : ""}>${escapeHtml(this._durationLabel(p))}</button>`,
         )
         .join("");
@@ -633,7 +666,7 @@ class TornadoAcCard extends HTMLElement {
         .join("");
       choices = `<div class="row chips">
           ${presetButtons}
-          <select class="chip small more" data-action="timer-select" ${unavailable ? "disabled" : ""}>
+          <select class="chip small more" data-action="timer-select" data-kind="${kind}" ${unavailable ? "disabled" : ""}>
             <option value="" selected disabled>${this._t("timerMore")}</option>
             ${others}
           </select>
@@ -641,13 +674,40 @@ class TornadoAcCard extends HTMLElement {
     }
 
     return `<div class="section timer ${active ? "running" : ""}">
-        <div class="section-title"><ha-icon icon="mdi:timer-outline"></ha-icon>${this._t("timer")}</div>
+        <div class="section-title"><ha-icon icon="${timer.icon}"></ha-icon>${this._t(timer.title)}</div>
         <div class="timer-status">
           <span>${escapeHtml(status)}</span>
-          ${active ? `<button class="link" data-action="timer" data-value="off">${this._t("cancel")}</button>` : ""}
+          ${active ? `<button class="link" data-action="timer" data-kind="${kind}" data-value="off">${this._t("cancel")}</button>` : ""}
         </div>
+        ${resumeHtml}
         ${choices}
       </div>`;
+  }
+
+  /* Mode and temperature the AC resumes when it is only powered on. */
+  _resumeState() {
+    const climate = this._hass.states[this._config.entity];
+    const a = climate?.attributes ?? {};
+    const mode = climate && !["off", "unavailable", "unknown"].includes(climate.state) ? climate.state : a.last_hvac_mode;
+    const temp = this._pendingTemp ?? a.temperature;
+    const unit = this._hass.config?.unit_system?.temperature ?? "°C";
+    return {
+      mode,
+      label: mode ? this._t("modes")[mode] ?? mode : "—",
+      // The target temperature has no effect in fan-only mode.
+      // The isolate marks keep "24 °C" in order in right-to-left text.
+      temp: mode === "fan_only" || temp === undefined || temp === null ? "" : `\u2066${temp} ${unit}\u2069`,
+      icon: MODE_ICONS[mode] ?? "mdi:air-conditioner",
+      color: MODE_COLORS[mode] ?? MODE_COLORS.off,
+    };
+  }
+
+  _setTimer(kind, option) {
+    if (kind === "on" && option !== "off") {
+      this._openOnTimerConfirm(option);
+      return;
+    }
+    this._call("select", "select_option", { entity_id: this._related(TIMERS[kind].select), option });
   }
 
   // ------------------------------------------------------------- navigation
@@ -670,7 +730,6 @@ class TornadoAcCard extends HTMLElement {
   // ----------------------------------------------------------- confirmation
 
   _openConfirm(boost, switchId) {
-    this._closeConfirm();
     const climate = this._hass.states[this._config.entity];
     const a = this._hass.states[switchId].attributes;
     const fans = this._t("fans");
@@ -693,6 +752,43 @@ class TornadoAcCard extends HTMLElement {
       rows.push([this._t("confirmTemp"), this._t("confirmTempKept", { temp: `${temp} ${unit}` })]);
     }
 
+    this._showDialog({
+      icon: boost.icon,
+      color: boost.color,
+      title: this._t("confirmTitle", { boost: this._t(boost.key), device }),
+      body: `<dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl>
+          ${turnsOn ? `<p class="note">${escapeHtml(this._t("confirmTurnOn"))}</p>` : ""}`,
+      startLabel: this._t("confirmStart"),
+      onStart: () => this._call("switch", "turn_on", { entity_id: switchId }),
+    });
+  }
+
+  _openOnTimerConfirm(option) {
+    const m = /^(\d+)(m|h)$/.exec(option);
+    const selectId = this._related("on_timer_entity");
+    if (!m || !selectId) return;
+    const at = new Date(Date.now() + Number(m[1]) * (m[2] === "h" ? 3600000 : 60000));
+    const climate = this._hass.states[this._config.entity];
+    const device = this._config.name ?? climate?.attributes.friendly_name ?? this._config.entity;
+    const resume = this._resumeState();
+    this._showDialog({
+      icon: resume.icon,
+      color: resume.color,
+      filled: true,
+      darkText: resume.mode === "dry", // white is unreadable on yellow
+      title: this._t("onConfirmTitle", { device, time: this._formatTime(at) }),
+      body: `<div class="resume">${escapeHtml([resume.label, resume.temp].filter(Boolean).join(" · "))}</div>
+          <div class="in">${escapeHtml(this._t("timerIn", { left: this._durationLabel(option) }))}</div>
+          <p class="note">${escapeHtml(this._t("onConfirmNote"))}</p>`,
+      startLabel: this._t("onConfirmStart"),
+      onStart: () => this._call("select", "select_option", { entity_id: selectId, option }),
+    });
+  }
+
+  /* Modal with Cancel / start; "filled" paints the whole dialog in its color. */
+  _showDialog({ icon, color, filled = false, darkText = false, title, body, startLabel, onStart }) {
+    this._closeConfirm();
+    const onColor = darkText ? "#212121" : "#fff";
     const host = document.createElement("div");
     host.setAttribute("data-tornado-confirm", "");
     const root = host.attachShadow({ mode: "open" });
@@ -709,7 +805,7 @@ class TornadoAcCard extends HTMLElement {
           box-shadow: 0 8px 32px rgba(0, 0, 0, .3);
         }
         .title { display: flex; align-items: center; gap: 10px; font-size: 1.15em; font-weight: 500; }
-        .title ha-icon { color: ${boost.color}; --mdc-icon-size: 26px; }
+        .title ha-icon { color: ${color}; --mdc-icon-size: 26px; flex: none; }
         dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 18px 0 0; }
         dt { color: var(--secondary-text-color, #727272); }
         dd { margin: 0; }
@@ -719,17 +815,23 @@ class TornadoAcCard extends HTMLElement {
           font: inherit; cursor: pointer; border-radius: 20px; padding: 9px 18px;
           border: 1px solid var(--divider-color, #ddd); background: none; color: inherit;
         }
-        button.start { background: ${boost.color}; border-color: ${boost.color}; color: #fff; font-weight: 500; }
+        button.start { background: ${color}; border-color: ${color}; color: #fff; font-weight: 500; }
+        .resume { font-size: 1.7em; font-weight: 500; margin-top: 18px; }
+        .in { margin-top: 2px; }
+        .filled { background: ${color}; color: ${onColor}; }
+        .filled .title ha-icon { color: inherit; --mdc-icon-size: 36px; }
+        .filled .note { color: inherit; opacity: .9; }
+        .filled button { border-color: currentColor; }
+        .filled button.start { background: #fff; border-color: #fff; color: #212121; }
       </style>
       <div class="backdrop" data-act="dismiss">
-        <div class="dialog" role="dialog" aria-modal="true" dir="${this._lang === "he" ? "rtl" : "ltr"}">
-          <div class="title"><ha-icon icon="${boost.icon}"></ha-icon>
-            <span>${escapeHtml(this._t("confirmTitle", { boost: this._t(boost.key), device }))}</span></div>
-          <dl>${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl>
-          ${turnsOn ? `<p class="note">${escapeHtml(this._t("confirmTurnOn"))}</p>` : ""}
+        <div class="dialog ${filled ? "filled" : ""}" role="dialog" aria-modal="true" dir="${this._lang === "he" ? "rtl" : "ltr"}">
+          <div class="title"><ha-icon icon="${icon}"></ha-icon>
+            <span>${escapeHtml(title)}</span></div>
+          ${body}
           <div class="actions">
             <button data-act="dismiss">${escapeHtml(this._t("dismiss"))}</button>
-            <button class="start" data-act="start">${escapeHtml(this._t("confirmStart"))}</button>
+            <button class="start" data-act="start">${escapeHtml(startLabel)}</button>
           </div>
         </div>
       </div>`;
@@ -739,7 +841,7 @@ class TornadoAcCard extends HTMLElement {
       // the buttons or to a click on the backdrop itself.
       if (act === "start") {
         this._closeConfirm();
-        this._call("switch", "turn_on", { entity_id: switchId });
+        onStart();
       } else if (act === "dismiss" && (ev.target.dataset?.act === "dismiss")) {
         this._closeConfirm();
       }
@@ -829,7 +931,7 @@ class TornadoAcCard extends HTMLElement {
         this._stepTemperature(Number(value));
         break;
       case "timer":
-        this._call("select", "select_option", { entity_id: this._related("timer_entity"), option: value });
+        this._setTimer(button.dataset.kind, value);
         break;
       case "select":
         this._call("select", "select_option", { entity_id: button.dataset.entity, option: value });
@@ -842,7 +944,9 @@ class TornadoAcCard extends HTMLElement {
   _onChange(ev) {
     const el = ev.composedPath()[0];
     if (el?.dataset?.action === "timer-select" && el.value) {
-      this._call("select", "select_option", { entity_id: this._related("timer_entity"), option: el.value });
+      const { value } = el;
+      el.value = ""; // back to "More…" in case the confirmation is dismissed
+      this._setTimer(el.dataset.kind, value);
     }
   }
 
@@ -957,6 +1061,8 @@ class TornadoAcCard extends HTMLElement {
       .timer { border-top: 1px solid var(--divider-color, #ddd); padding-top: 12px; }
       .timer-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
       .timer.running .timer-status span { color: var(--primary-color); font-weight: 500; }
+      .timer .resume { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+      .timer .resume ha-icon { --mdc-icon-size: 18px; }
       .timer .chip { --chip-color: var(--primary-color); }
       .link {
         border: none; background: none; cursor: pointer; padding: 4px 0;
@@ -972,7 +1078,7 @@ if (!customElements.get("tornado-ac-card")) {
   window.customCards.push({
     type: "tornado-ac-card",
     name: "Tornado AC",
-    description: "Air conditioner control with the off timer",
+    description: "Air conditioner control with on and off timers",
     preview: true,
   });
   console.info(`%c TORNADO-AC-CARD %c ${CARD_VERSION} `, "color:#fff;background:#2b9af9", "");

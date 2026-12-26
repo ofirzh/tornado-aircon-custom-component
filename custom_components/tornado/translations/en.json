@@ -45,6 +45,9 @@
     "sensor": {
       "tornado_off_timer_end": {
         "name": "Off Timer End"
+      },
+      "tornado_on_timer_end": {
+        "name": "On Timer End"
       }
     },
     "select": {
@@ -80,6 +83,26 @@
       },
       "tornado_off_timer": {
         "name": "Off Timer",
+        "state": {
+          "off": "Off",
+          "15m": "15 minutes",
+          "30m": "30 minutes",
+          "1h": "1 hour",
+          "2h": "2 hours",
+          "3h": "3 hours",
+          "4h": "4 hours",
+          "5h": "5 hours",
+          "6h": "6 hours",
+          "7h": "7 hours",
+          "8h": "8 hours",
+          "9h": "9 hours",
+          "10h": "10 hours",
+          "11h": "11 hours",
+          "12h": "12 hours"
+        }
+      },
+      "tornado_on_timer": {
+        "name": "On Timer",
         "state": {
           "off": "Off",
           "15m": "15 minutes",
@@ -192,6 +215,20 @@
     "cancel_timer": {
       "name": "Cancel off timer",
       "description": "Cancel the off timer of the air conditioner"
+    },
+    "set_on_timer": {
+      "name": "Set on timer",
+      "description": "Turn the air conditioner on after the chosen time, in its last mode and temperature.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long until the air conditioner turns on"
+        }
+      }
+    },
+    "cancel_on_timer": {
+      "name": "Cancel on timer",
+      "description": "Cancel the on timer of the air conditioner"
     },
     "start_cooldown": {
       "name": "Start CoolDown",

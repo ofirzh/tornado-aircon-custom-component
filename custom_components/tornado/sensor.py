@@ -9,6 +9,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
+from .timer import TIMER_PROFILES
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
     from .coordinator import AuxCloudCoordinator
-    from .timer import OffTimerManager
+    from .timer import PowerTimerManager
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,33 +32,38 @@ async def async_setup_entry(
     """Set up Tornado sensor platform."""
     entry_data = hass.data[DOMAIN][config_entry.entry_id]
     coordinator: AuxCloudCoordinator = entry_data["coordinator"]
-    timers: OffTimerManager = entry_data["off_timers"]
 
     async_add_entities(
-        TornadoOffTimerEndSensor(coordinator, timers, device)
+        TornadoTimerEndSensor(coordinator, entry_data[profile.store_key], device)
         for device in (coordinator.data or {}).values()
+        for profile in TIMER_PROFILES
     )
 
 
-class TornadoOffTimerEndSensor(SensorEntity):
-    """When the off timer will turn the AC off (empty when no timer runs)."""
+class TornadoTimerEndSensor(SensorEntity):
+    """When the off/on timer will switch the AC (empty when no timer runs)."""
 
     _attr_should_poll = False
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_icon = "mdi:timer-off-outline"
 
     def __init__(
         self,
         coordinator: AuxCloudCoordinator,
-        timers: OffTimerManager,
+        timers: PowerTimerManager,
         device: dict,
     ) -> None:
         """Initialize the sensor."""
+        key = timers.profile.key
+        self._attr_icon = (
+            "mdi:timer-play-outline"
+            if timers.profile.power
+            else "mdi:timer-off-outline"
+        )
         self._coordinator = coordinator
         self._timers = timers
         self._device_id = device["endpointId"]
         # Keeps the unique_id (and entity_id) of the former remaining-minutes sensor.
-        self._attr_unique_id = f"{device['endpointId']}_off_timer"
+        self._attr_unique_id = f"{device['endpointId']}_{key}"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, device["endpointId"])},
             "name": f"Tornado AC {device.get('friendlyName')}",
@@ -65,7 +71,7 @@ class TornadoOffTimerEndSensor(SensorEntity):
             "model": "AUX Cloud",
         }
         self._attr_has_entity_name = True
-        self._attr_translation_key = f"{DOMAIN}_off_timer_end"
+        self._attr_translation_key = f"{DOMAIN}_{key}_end"
 
     @property
     def available(self) -> bool:
@@ -74,7 +80,7 @@ class TornadoOffTimerEndSensor(SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
-        """Return the turn-off time of the running timer."""
+        """Return the end time of the running timer."""
         timer = self._timers.get(self._device_id)
         return timer.end if timer else None
 
