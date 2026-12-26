@@ -34,7 +34,7 @@ from .const import (
     OFF_TIMER_DURATION_MAP,
 )
 from .coordinator import AuxCloudCoordinator
-from .timer import OffTimerManager
+from .timer import OFF_TIMER, ON_TIMER, TIMER_PROFILES, PowerTimerManager
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -54,6 +54,11 @@ CARD_FILENAME = "tornado-ac-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILENAME}"
 
 ATTR_DURATION = "duration"
+# Manager key -> service name suffix (set_... / cancel_...).
+TIMER_SERVICE_SUFFIXES = {
+    OFF_TIMER.store_key: "timer",
+    ON_TIMER.store_key: "on_timer",
+}
 CANCEL_TIMER_SCHEMA = cv.make_entity_service_schema({})
 BOOST_SERVICE_FIELDS = {
     "duration": "duration",
@@ -136,8 +141,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # ConfigEntryNotReady / ConfigEntryAuthFailed so HA retries or re-auths.
     await coordinator.async_config_entry_first_refresh()
 
-    off_timers = OffTimerManager(hass, entry, coordinator)
-    await off_timers.async_load()
+    timers = {
+        profile.store_key: PowerTimerManager(hass, entry, coordinator, profile)
+        for profile in TIMER_PROFILES
+    }
+    for manager in timers.values():
+        await manager.async_load()
+    off_timers, on_timers = timers[OFF_TIMER.store_key], timers[ON_TIMER.store_key]
+    await off_timers.async_drop_superseded(on_timers)
+    await on_timers.async_drop_superseded(off_timers)
     boosts = {
         profile.key: BoostManager(hass, entry, coordinator, profile)
         for profile in PROFILES
@@ -149,7 +161,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = {
         "client": client,
         "coordinator": coordinator,
-        "off_timers": off_timers,
+        **timers,
         **boosts,
     }
 
@@ -164,7 +176,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Start the push relay only after every platform has subscribed.
     coordinator.start_realtime()
-    off_timers.async_start()
+    for manager in timers.values():
+        manager.async_start()
     for boost in boosts.values():
         boost.async_start()
 
@@ -173,17 +186,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _async_register_services(hass: HomeAssistant) -> None:
-    """Register the off timer, CoolDown and WarmUp services."""
+    """Register the timer, CoolDown and WarmUp services."""
 
-    async def handle_set_timer(call: ServiceCall) -> None:
-        """Start the off timer of the targeted air conditioners."""
-        for timers, endpoint_id in await _async_targets(hass, call, "off_timers"):
-            await timers.async_set(endpoint_id, call.data[ATTR_DURATION])
+    def timer_handlers(key: str) -> tuple:
+        async def handle_set(call: ServiceCall) -> None:
+            """Start the timer of the targeted air conditioners."""
+            for timers, endpoint_id in await _async_targets(hass, call, key):
+                await timers.async_set(endpoint_id, call.data[ATTR_DURATION])
 
-    async def handle_cancel_timer(call: ServiceCall) -> None:
-        """Cancel the off timer of the targeted air conditioners."""
-        for timers, endpoint_id in await _async_targets(hass, call, "off_timers"):
-            await timers.async_cancel(endpoint_id)
+        async def handle_cancel(call: ServiceCall) -> None:
+            """Cancel the timer of the targeted air conditioners."""
+            for timers, endpoint_id in await _async_targets(hass, call, key):
+                await timers.async_cancel(endpoint_id)
+
+        return handle_set, handle_cancel
 
     def boost_handlers(key: str) -> tuple:
         async def handle_start(call: ServiceCall) -> None:
@@ -203,12 +219,14 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
         return handle_start, handle_stop
 
-    hass.services.async_register(
-        DOMAIN, "set_timer", handle_set_timer, schema=SET_TIMER_SCHEMA
-    )
-    hass.services.async_register(
-        DOMAIN, "cancel_timer", handle_cancel_timer, schema=CANCEL_TIMER_SCHEMA
-    )
+    for key, suffix in TIMER_SERVICE_SUFFIXES.items():
+        handle_set, handle_cancel = timer_handlers(key)
+        hass.services.async_register(
+            DOMAIN, f"set_{suffix}", handle_set, schema=SET_TIMER_SCHEMA
+        )
+        hass.services.async_register(
+            DOMAIN, f"cancel_{suffix}", handle_cancel, schema=CANCEL_TIMER_SCHEMA
+        )
     for profile in PROFILES:
         handle_start, handle_stop = boost_handlers(profile.key)
         hass.services.async_register(
@@ -272,8 +290,9 @@ async def _async_targets(
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     # Unregister services
-    hass.services.async_remove(DOMAIN, "set_timer")
-    hass.services.async_remove(DOMAIN, "cancel_timer")
+    for suffix in TIMER_SERVICE_SUFFIXES.values():
+        hass.services.async_remove(DOMAIN, f"set_{suffix}")
+        hass.services.async_remove(DOMAIN, f"cancel_{suffix}")
     for profile in PROFILES:
         hass.services.async_remove(DOMAIN, f"start_{profile.key}")
         hass.services.async_remove(DOMAIN, f"cancel_{profile.key}")
@@ -281,7 +300,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         entry_data = hass.data[DOMAIN].pop(entry.entry_id, {})
-        for key in ("off_timers", *(profile.key for profile in PROFILES)):
+        for key in (
+            *(profile.store_key for profile in TIMER_PROFILES),
+            *(profile.key for profile in PROFILES),
+        ):
             if (manager := entry_data.get(key)) is not None:
                 await manager.async_unload()
         coordinator: AuxCloudCoordinator | None = entry_data.get("coordinator")

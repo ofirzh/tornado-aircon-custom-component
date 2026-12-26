@@ -60,9 +60,17 @@ Turn the air conditioner off after a chosen time:
 - **Verified** - the timer only finishes once the AC reports it is off; otherwise it retries (30 s, 1, 2, 5 min) and then shows a notification.
 - **Cancellation** - turning the AC off from Home Assistant cancels the timer; turning it off with the remote or the vendor app does not.
 
+### On Timer
+Turn the air conditioner on after a chosen time, in its last mode and temperature:
+- **One control** - pick a duration in the *On Timer* select to start, `Off` to cancel; the *On Timer End* sensor holds the turn-on time. It is independent of the off timer, so "on in 1 h, off in 4 h" works.
+- **Stays set** - turning the AC on earlier, by any means, does not cancel it. If the AC is already on at that time nothing is sent.
+- **Survives restarts** - if Home Assistant was down at the turn-on time, the AC is turned on only when that was at most 15 minutes ago; otherwise you get a notification.
+- **Verified** - retried and reported like the off timer. Turning the AC off from Home Assistant during the retries stops them.
+- **In the card** - offered while the AC is off, with a confirmation showing the mode and temperature it will resume. A running timer is also shown while the AC is on.
+
 ### Dashboard card
 The integration ships a **Tornado AC card** (loaded automatically, no resource to add):
-power, temperature, mode, fan, swing, Sleep/Eco and the off timer in one card.
+power, temperature, mode, fan, swing, Sleep/Eco and the on/off timers in one card.
 
 ```yaml
 type: custom:tornado-ac-card
@@ -72,8 +80,8 @@ name: Living room
 timer_presets: [30m, 1h, 2h, 4h]   # quick timer buttons; all durations are under "More…"
 ```
 
-The timer select/sensor and Sleep/Eco switches are found on the same device; override them with
-`timer_entity`, `timer_end_entity`, `sleep_entity`, `eco_entity` if needed.
+The timer selects/sensors and Sleep/Eco switches are found on the same device; override them with
+`timer_entity`, `timer_end_entity`, `on_timer_entity`, `on_timer_end_entity`, `sleep_entity`, `eco_entity` if needed.
 
 ## Usage
 
@@ -83,6 +91,7 @@ Once configured, you will see new entities in Home Assistant for each Tornado Ai
 - **Climate** - main AC control
 - **Off Timer** (select) - start/cancel the off timer
 - **Off Timer End** (timestamp sensor) - when the off timer turns the AC off
+- **On Timer** (select) / **On Timer End** (timestamp sensor) - the same for turning the AC on
 - **Sleep Mode / Eco Mode** (switches)
 - **CoolDown / WarmUp** (switches) - one-button cooling / heating boost
 
@@ -92,6 +101,7 @@ Once configured, you will see new entities in Home Assistant for each Tornado Ai
 ### Services
 - `tornado.set_timer` - start the off timer (`duration`: `15m`, `30m`, `1h` ... `12h`); target any entity or device of the AC
 - `tornado.cancel_timer` - cancel the off timer
+- `tornado.set_on_timer` / `tornado.cancel_on_timer` - the same for the on timer
 - `tornado.start_cooldown` - start CoolDown (optional `duration`, `starting_fan_mode`, `target_fan_mode` override the stored settings)
 - `tornado.cancel_cooldown` - stop CoolDown now and switch to the target speed
 - `tornado.start_warmup` / `tornado.cancel_warmup` - the same for WarmUp
